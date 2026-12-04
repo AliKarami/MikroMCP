@@ -2,7 +2,7 @@
 
 ## Router Registry
 
-MikroMCP reads router definitions from a YAML file. The default path is `~/.mikromcp/routers.yaml` (set by `mikromcp init`). Override with `MIKROMCP_CONFIG_PATH`.
+MikroMCP reads router definitions from a YAML file. The default path is `~/.mikromcp/routers.yaml` (set by `mikromcp init`). Override with `MIKROMCP_CONFIG_PATH`. To add, list or remove a router or switch without editing the file by hand, use `mikromcp device add`, `device list` and `device remove` (see [Adding more devices](Getting-Started.md#adding-more-devices)).
 
 ```yaml
 # ~/.mikromcp/routers.yaml
@@ -92,7 +92,7 @@ A reload drops the pooled connection and circuit breaker of every changed or rem
 
 > **Experimental.** MikroTik does not document the `.b` API; MikroMCP's schema was reverse-engineered from a **CSS610-8P-2S+ on SwOS Lite 2.21** (the device's own `engine.js` plus live captures). Full SwOS config writes are verified on a **CSS318-16G-2S+ on SwOS 2.19** (export, apply and read-back). Reads degrade gracefully on other models — unrecognised keys simply surface under `_raw`. Writes are model- and firmware-specific: preview with `dryRun` and keep the `rollback_change` journal ID before applying one to hardware this has not been tested on.
 
-MikroTik switches running **SwOS** or **SwOS Lite** (CSS326, CSS610 and friends) have no RouterOS REST API. They expose a `.b` HTTP API with digest auth instead. Declare them with `deviceType: "swos"`:
+MikroTik switches running **SwOS** or **SwOS Lite** (CSS326, CSS610 and friends) have no RouterOS REST API. They expose a `.b` HTTP API with digest auth instead. `mikromcp device add --type swos` writes the entry below and tests the switch, or declare it by hand with `deviceType: "swos"`:
 
 ```yaml
 routers:

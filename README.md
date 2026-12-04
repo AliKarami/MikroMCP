@@ -35,7 +35,7 @@ MikroMCP exists because raw router CLI access is the wrong abstraction for AI ag
   <img src="docs/assets/quickstart.svg" alt="MikroMCP quick start: npm install -g mikromcp, mikromcp init, then ask Claude Desktop about your router" width="760">
 </p>
 
-That's the whole setup for a single-router stdio deployment. Or skip the install and the config file: with one router, this block in `claude_desktop_config.json` is enough (other variables in [Configuration](https://github.com/AliKarami/MikroMCP/wiki/Configuration#routers-from-environment-variables)):
+That's the whole setup for a single-router stdio deployment. To add more routers or SwOS switches later, run `mikromcp device add` (it asks for the device type, tests the connection and writes `routers.yaml` and `.env` for you); `mikromcp device list` and `mikromcp device remove <id>` manage what is there. Or skip the install and the config file: with one router, this block in `claude_desktop_config.json` is enough (other variables in [Configuration](https://github.com/AliKarami/MikroMCP/wiki/Configuration#routers-from-environment-variables)):
 
 ```json
 { "mcpServers": { "mikromcp": { "command": "npx", "args": ["-y", "mikromcp"],

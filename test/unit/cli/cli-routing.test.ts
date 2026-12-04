@@ -21,4 +21,9 @@ describe("CLI routing", () => {
   it("has an init command registered", () => {
     expect(program.commands.find((c) => c.name() === "init")).toBeDefined();
   });
+
+  it("has device add, list and remove subcommands", () => {
+    const device = program.commands.find((c) => c.name() === "device");
+    expect(device?.commands.map((c) => c.name()).sort()).toEqual(["add", "list", "remove"]);
+  });
 });

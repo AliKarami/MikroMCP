@@ -6,19 +6,13 @@ import { join } from "node:path";
 import { parse as yamlParse, Document, visit } from "yaml";
 import bcrypt from "bcryptjs";
 import chalk from "chalk";
+import { type NewDevice, offerProbe, promptDevice, readDevices } from "./device.js";
+import { formatEnvValue, readEnvValue, updateEnvFile } from "./env-file.js";
+import { putDevice } from "./routers-file.js";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-interface RouterYamlEntry {
-  host: string;
-  port: number;
-  tls: { enabled: boolean; rejectUnauthorized: boolean };
-  credentials: { source: string; envPrefix: string };
-  tags: string[];
-  rosVersion: string;
-}
 
 interface IdentityYamlEntry {
   token: string;
@@ -27,25 +21,12 @@ interface IdentityYamlEntry {
   allowedToolPatterns: string[];
 }
 
-interface RoutersYaml {
-  routers: Record<string, RouterYamlEntry>;
-}
-
 interface IdentitiesYaml {
   identities: Record<string, IdentityYamlEntry>;
 }
 
 interface CollectedData {
-  routerId: string;
-  host: string;
-  port: number;
-  tlsEnabled: boolean;
-  rejectUnauthorized: boolean;
-  envPrefix: string;
-  routerUser: string;
-  routerPass: string;
-  tags: string[];
-  rosVersion: string;
+  device: NewDevice;
   createIdentity: boolean;
   identityId: string;
   role: string;
@@ -90,22 +71,6 @@ function toYaml(obj: unknown): string {
   return doc.toString();
 }
 
-function suggestEnvPrefix(routerId: string): string {
-  return "ROUTER_" + routerId.toUpperCase().replace(/-/g, "_");
-}
-
-function validateRouterId(val: string): boolean | string {
-  if (/^[a-zA-Z0-9-]+$/.test(val)) return true;
-  return "Router ID must only contain alphanumeric characters and hyphens";
-}
-
-function splitTags(val: string): string[] {
-  return val
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-}
-
 function findClaudeDesktopConfig(): string | null {
   const candidates = [
     join(homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json"),
@@ -117,109 +82,6 @@ function findClaudeDesktopConfig(): string | null {
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
-
-async function collectRouterInfo(): Promise<
-  Omit<
-    CollectedData,
-    | "createIdentity"
-    | "identityId"
-    | "role"
-    | "allowedRouters"
-    | "allowedToolPatterns"
-    | "rawToken"
-    | "tokenHash"
-    | "transport"
-    | "envPath"
-    | "configDir"
-    | "setAsDefault"
-    | "writeEnv"
-    | "writeRoutersYaml"
-    | "writeIdentitiesYaml"
-    | "registerClaudeDesktop"
-  >
-> {
-  console.log(chalk.bold("\n── Router configuration ──────────────────────────────────────────"));
-
-  const routerId = await input({
-    message: "Router ID (e.g. core-01):",
-    validate: validateRouterId,
-  });
-
-  const host = await input({
-    message: "Host / IP (e.g. 192.168.88.1):",
-    validate: (v) => (v.trim().length > 0 ? true : "Host is required"),
-  });
-
-  const portStr = await input({
-    message: "Port:",
-    default: "80",
-    validate: (v) => {
-      const n = Number(v);
-      return Number.isInteger(n) && n >= 1 && n <= 65535 ? true : "Port must be 1–65535";
-    },
-  });
-  const port = Number(portStr);
-
-  const tlsEnabled = await confirm({ message: "Enable TLS?", default: false });
-
-  let rejectUnauthorized = false;
-  if (tlsEnabled) {
-    rejectUnauthorized = await confirm({
-      message: "Reject unauthorized TLS certificates (rejectUnauthorized)?",
-      default: false,
-    });
-    if (!rejectUnauthorized) {
-      console.log(
-        chalk.yellow(
-          "  ⚠  Warning: TLS certificate validation is DISABLED. " +
-            "Consider setting tls.fingerprint to pin the server certificate.",
-        ),
-      );
-    }
-  }
-
-  const suggestedPrefix = suggestEnvPrefix(routerId);
-  const envPrefix = await input({
-    message: "Credential env prefix:",
-    default: suggestedPrefix,
-    validate: (v) => (v.trim().length > 0 ? true : "Env prefix is required"),
-  });
-
-  const routerUser = await input({
-    message: `Router username (${envPrefix}_USER):`,
-    validate: (v) => (v.trim().length > 0 ? true : "Username is required"),
-  });
-
-  const routerPass = await input({
-    message: `Router password (${envPrefix}_PASS):`,
-    validate: (v) => (v.trim().length > 0 ? true : "Password is required"),
-  });
-
-  const tagsRaw = await input({
-    message: "Tags (comma-separated, optional):",
-    default: "",
-  });
-  const tags = splitTags(tagsRaw);
-
-  const rosVersion = await input({
-    message: "RouterOS version:",
-    default: "7",
-    validate: (v) => (v.trim().length > 0 ? true : "Version is required"),
-  });
-
-  return {
-    routerId,
-    host,
-    port,
-    tlsEnabled,
-    rejectUnauthorized,
-    envPrefix,
-    routerUser,
-    routerPass,
-    tags,
-    rosVersion,
-  };
-}
 
 async function collectDefaultRouterPreference(routerId: string): Promise<boolean> {
   return confirm({
@@ -342,37 +204,8 @@ async function collectClaudeDesktopPreference(): Promise<boolean> {
 // Write actions
 // ---------------------------------------------------------------------------
 
-function writeRoutersYaml(data: CollectedData): boolean {
-  const filePath = join(data.configDir, "routers.yaml");
-
-  const newEntry: RouterYamlEntry = {
-    host: data.host,
-    port: data.port,
-    tls: {
-      enabled: data.tlsEnabled,
-      rejectUnauthorized: data.rejectUnauthorized,
-    },
-    credentials: {
-      source: "env",
-      envPrefix: data.envPrefix,
-    },
-    tags: data.tags,
-    rosVersion: data.rosVersion,
-  };
-
-  let parsed: RoutersYaml = { routers: {} };
-
-  if (existsSync(filePath)) {
-    const raw = readFileSync(filePath, "utf-8");
-    parsed = (yamlParse(raw) as RoutersYaml) ?? { routers: {} };
-    if (!parsed.routers) parsed.routers = {};
-  }
-
-  parsed.routers[data.routerId] = newEntry;
-
-  mkdirSync(data.configDir, { recursive: true });
-  writeFileSync(filePath, toYaml(parsed));
-  return true;
+function writeRoutersYaml(data: CollectedData): void {
+  putDevice(join(data.configDir, "routers.yaml"), data.device.id, data.device.entry);
 }
 
 function writeIdentitiesYaml(data: CollectedData): boolean {
@@ -404,16 +237,56 @@ function writeIdentitiesYaml(data: CollectedData): boolean {
   return true;
 }
 
+function credentialVars(device: NewDevice): Record<string, string> {
+  if (!device.credentials) return {};
+  const prefix = device.entry.credentials.envPrefix;
+  return {
+    [`${prefix}_USER`]: device.credentials.username,
+    [`${prefix}_PASS`]: device.credentials.password,
+  };
+}
+
+/**
+ * An existing .env is merged, never replaced: it may hold the credentials of
+ * devices added earlier, and replacing it would also rotate the HTTP
+ * confirmation secret out from under running tokens.
+ */
+function mergeDotEnv(data: CollectedData): void {
+  const set: Record<string, string> = {
+    ...credentialVars(data.device),
+    MIKROMCP_TRANSPORT: data.transport,
+  };
+  if (data.setAsDefault) set.MIKROMCP_DEFAULT_ROUTER = data.device.id;
+  if (data.transport === "http" && !readEnvValue(data.envPath, "MIKROMCP_CONFIRMATION_SECRET")) {
+    set.MIKROMCP_CONFIRMATION_SECRET = randomBytes(32).toString("hex");
+  }
+  updateEnvFile(data.envPath, {
+    set,
+    setIfAbsent: {
+      MIKROMCP_CONFIG_PATH: join(data.configDir, "routers.yaml"),
+      MIKROMCP_IDENTITIES_PATH: join(data.configDir, "identities.yaml"),
+      MIKROMCP_LOG_LEVEL: "info",
+      MIKROMCP_AUDIT_LOG_PATH: defaultAuditLogPath(),
+    },
+  });
+}
+
 function writeDotEnv(data: CollectedData): void {
-  const userKey = `${data.envPrefix}_USER`;
-  const passKey = `${data.envPrefix}_PASS`;
+  if (existsSync(data.envPath)) {
+    mergeDotEnv(data);
+    return;
+  }
+
+  const routerId = data.device.id;
   const auditLogPath = defaultAuditLogPath();
   const confirmationSecret = data.transport === "http" ? randomBytes(32).toString("hex") : "";
+  const credentials = Object.entries(credentialVars(data.device)).map(
+    ([key, value]) => `${key}=${formatEnvValue(value)}`,
+  );
 
   const lines = [
-    "# ── Router credentials ───────────────────────────────────────────────",
-    `${userKey}=${data.routerUser}`,
-    `${passKey}=${data.routerPass}`,
+    "# ── Device credentials ───────────────────────────────────────────────",
+    ...credentials,
     "",
     "# ── Transport ────────────────────────────────────────────────────────",
     `# stdio  → launched directly by Claude Desktop or another MCP client`,
@@ -421,19 +294,19 @@ function writeDotEnv(data: CollectedData): void {
     `MIKROMCP_TRANSPORT=${data.transport}`,
     "",
     "# ── Config paths ─────────────────────────────────────────────────────",
-    `MIKROMCP_CONFIG_PATH=${join(data.configDir, "routers.yaml")}`,
-    `MIKROMCP_IDENTITIES_PATH=${join(data.configDir, "identities.yaml")}`,
+    `MIKROMCP_CONFIG_PATH=${formatEnvValue(join(data.configDir, "routers.yaml"))}`,
+    `MIKROMCP_IDENTITIES_PATH=${formatEnvValue(join(data.configDir, "identities.yaml"))}`,
     "",
     "# ── Default router ───────────────────────────────────────────────────",
     "# Router used when a tool call omits routerId (handy for single-router setups).",
     data.setAsDefault
-      ? `MIKROMCP_DEFAULT_ROUTER=${data.routerId}`
-      : `# MIKROMCP_DEFAULT_ROUTER=${data.routerId}`,
+      ? `MIKROMCP_DEFAULT_ROUTER=${routerId}`
+      : `# MIKROMCP_DEFAULT_ROUTER=${routerId}`,
     "",
     "# ── Logging ──────────────────────────────────────────────────────────",
     "# Levels: trace | debug | info | warn | error",
     "MIKROMCP_LOG_LEVEL=info",
-    `MIKROMCP_AUDIT_LOG_PATH=${auditLogPath}`,
+    `MIKROMCP_AUDIT_LOG_PATH=${formatEnvValue(auditLogPath)}`,
     "",
     "# ── HTTP transport (only used when MIKROMCP_TRANSPORT=http) ──────────",
     "MIKROMCP_PORT=3000",
@@ -444,7 +317,7 @@ function writeDotEnv(data: CollectedData): void {
   ];
 
   mkdirSync(data.configDir, { recursive: true });
-  writeFileSync(data.envPath, lines.join("\n") + "\n");
+  writeFileSync(data.envPath, lines.join("\n") + "\n", { mode: 0o600 });
 }
 
 function registerClaudeDesktop(): { registered: boolean; snippet?: string } {
@@ -509,8 +382,11 @@ export async function runInit(): Promise<void> {
     console.log(chalk.yellow(`  ⚠  Found existing files in ${configDir}:`));
     for (const f of existingFiles) console.log(chalk.yellow(`       ${f}`));
     console.log();
+    if (existingFiles.includes("routers.yaml")) {
+      console.log(chalk.dim("  To add another device only, run: mikromcp device add\n"));
+    }
     const proceed = await confirm({
-      message: "Continue? (existing files will be overwritten or merged)",
+      message: "Continue? (existing devices, identities and .env settings are kept)",
       default: true,
     });
     if (!proceed) {
@@ -519,11 +395,16 @@ export async function runInit(): Promise<void> {
     }
   }
 
-  // Step 1: router config
-  const routerInfo = await collectRouterInfo();
+  // Step 1: first device
+  console.log(chalk.bold("\n── Device ───────────────────────────────────────────────────────"));
+  const device = await promptDevice({ existing: readDevices(join(configDir, "routers.yaml")) });
+  if (!(await offerProbe(device))) {
+    console.log(chalk.dim("  Aborted; nothing was written."));
+    return;
+  }
 
   // Step 2: default router
-  const setAsDefault = await collectDefaultRouterPreference(routerInfo.routerId);
+  const setAsDefault = await collectDefaultRouterPreference(device.id);
 
   // Step 3: identity
   const identityInfo = await collectIdentityInfo();
@@ -539,7 +420,7 @@ export async function runInit(): Promise<void> {
 
   // Assemble full data object
   const data: CollectedData = {
-    ...routerInfo,
+    device,
     ...identityInfo,
     transport,
     envPath,
@@ -572,13 +453,13 @@ export async function runInit(): Promise<void> {
     summary.push(`.env written to ${data.envPath}`);
     console.log(chalk.green(`  ✔  ${data.envPath}`));
     if (data.setAsDefault) {
-      summary.push(`default router: ${data.routerId}`);
-      console.log(chalk.green(`  ✔  Default router: ${data.routerId} (MIKROMCP_DEFAULT_ROUTER)`));
+      summary.push(`default router: ${data.device.id}`);
+      console.log(chalk.green(`  ✔  Default router: ${data.device.id} (MIKROMCP_DEFAULT_ROUTER)`));
     }
   } else if (data.setAsDefault) {
     console.log(
       chalk.yellow(
-        `  ⚠  Default router not persisted — set MIKROMCP_DEFAULT_ROUTER=${data.routerId} in your environment to use it.`,
+        `  ⚠  Default router not persisted — set MIKROMCP_DEFAULT_ROUTER=${data.device.id} in your environment to use it.`,
       ),
     );
   }

@@ -5,10 +5,13 @@
 If you installed MikroMCP via npm, use the `mikromcp` command:
 
 ```bash
-mikromcp init      # first-time setup wizard
-mikromcp doctor    # verify router connectivity and config
-mikromcp serve     # start the MCP server (stdio mode)
-mikromcp update    # update to the latest version
+mikromcp init                # first-time setup wizard
+mikromcp device add          # add a RouterOS router or SwOS switch (--type routeros|swos)
+mikromcp device list         # list the configured devices
+mikromcp device remove <id>  # remove a device and, optionally, its credentials
+mikromcp doctor              # verify router connectivity and config
+mikromcp serve               # start the MCP server (stdio mode)
+mikromcp update              # update to the latest version
 ```
 
 ## From source

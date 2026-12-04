@@ -453,12 +453,20 @@ export class RouterRegistry {
     return { routers, source, ignored };
   }
 
-  private static load(
-    routers: Map<string, RouterConfig>,
+  /**
+   * Check `data` (the parsed `routers.yaml` shape) the way a load would,
+   * without logging, and return the routers it defines. Throws with every
+   * problem listed. `mikromcp device` uses it before writing the file.
+   */
+  static validate(data: unknown, origin: string): RouterConfig[] {
+    return [...RouterRegistry.parseRouters(data, origin, dottedPath).values()];
+  }
+
+  private static parseRouters(
     data: unknown,
     origin: string,
     pathName: (path: (string | number)[]) => string,
-  ): void {
+  ): Map<string, RouterConfig> {
     const result = ConfigFileSchema.safeParse(data);
     if (!result.success) {
       throw new Error(`Invalid router config ${origin}:\n${issueLines(result.error, pathName)}`);
@@ -482,17 +490,28 @@ export class RouterRegistry {
       throw new Error(`Invalid router config ${origin}:\n${keyIssues.join("\n")}`);
     }
 
+    const routers = new Map<string, RouterConfig>();
     for (const [id, config] of Object.entries(file.routers)) {
-      const deviceType = deviceTypeOf(config.deviceType);
       // The schema guarantees tls and rosVersion for RouterOS devices, so these
       // fallbacks only ever apply to SwOS switches: plain HTTP, no ROS version.
-      const routerConfig: RouterConfig = {
+      routers.set(id, {
         ...config,
         id,
-        deviceType,
+        deviceType: deviceTypeOf(config.deviceType),
         tls: config.tls ?? { enabled: false, rejectUnauthorized: true },
         rosVersion: config.rosVersion ?? "swos",
-      };
+      });
+    }
+    return routers;
+  }
+
+  private static load(
+    routers: Map<string, RouterConfig>,
+    data: unknown,
+    origin: string,
+    pathName: (path: (string | number)[]) => string,
+  ): void {
+    for (const [id, routerConfig] of RouterRegistry.parseRouters(data, origin, pathName)) {
       if (routerConfig.tls.enabled && !routerConfig.tls.rejectUnauthorized) {
         log.warn(
           { routerId: id },
