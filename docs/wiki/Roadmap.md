@@ -238,6 +238,12 @@ Contributed by [@f0086](https://github.com/f0086).
 
 IPv6 addresses, neighbors, DHCPv6 clients and routes; the IPv4 and IPv6 filter, nat and raw tables, with rule reordering, `jump-target` and `reject-with`; and the bridge VLAN table with port PVIDs and `vlanFiltering` (133 → 140 tools). A single router runs from three `MIKROMCP_ROUTER_*` variables without a `routers.yaml`, `reload_config` and `SIGHUP` re-read the config files, and `MIKROMCP_READ_ONLY` / `MIKROMCP_TOOLSETS` shrink the tool list. The HTTP transport checks Host, Origin and client IP before authentication.
 
+---
+
+## ✅ v1.19 — Device CLI
+
+`mikromcp device add`, `device list` and `device remove` add and manage RouterOS routers and SwOS switches without hand-editing `routers.yaml`: type-specific questions, a connection test, a schema check before writing, and credentials merged into `.env`. `mikromcp init` uses the same flow, sets up switches too, and no longer wipes an existing `.env` when run again ([#170](https://github.com/AliKarami/MikroMCP/issues/170)).
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.
