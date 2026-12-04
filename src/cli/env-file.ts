@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { parse as parseDotenv } from "dotenv";
 
 export interface EnvFileChanges {
   /** Written whether or not the key is already there. */
@@ -77,15 +78,11 @@ export function updateEnvFile(path: string, changes: EnvFileChanges): void {
   renameSync(tmp, path);
 }
 
-/** The active value of `key` in the .env file at `path`, as dotenv would read it. */
+/**
+ * The value of `key` in the .env file at `path`, parsed by dotenv itself so
+ * quotes and inline comments read exactly as the server will load them.
+ */
 export function readEnvValue(path: string, key: string): string | undefined {
   if (!existsSync(path)) return undefined;
-  let value: string | undefined;
-  for (const line of readFileSync(path, "utf-8").split(/\r?\n/)) {
-    if (activeKey(line) !== key) continue;
-    const raw = line.slice(line.indexOf("=") + 1).trim();
-    const quoted = /^(['"`])(.*)\1$/.exec(raw);
-    value = quoted ? quoted[2] : raw.replace(/\s+#.*$/, "");
-  }
-  return value;
+  return parseDotenv(readFileSync(path, "utf-8"))[key];
 }

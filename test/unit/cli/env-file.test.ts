@@ -70,6 +70,12 @@ describe("readEnvValue", () => {
     expect(readEnvValue(path, "C")).toBeUndefined();
   });
 
+  it("reads a quoted value followed by a comment as dotenv does", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mikromcp-env-")), ".env");
+    writeFileSync(path, 'MIKROMCP_DEFAULT_ROUTER="core-01" # default router\n');
+    expect(readEnvValue(path, "MIKROMCP_DEFAULT_ROUTER")).toBe("core-01");
+  });
+
   it("returns undefined for a missing file", () => {
     expect(readEnvValue(join(tmpdir(), "does-not-exist", ".env"), "A")).toBeUndefined();
   });

@@ -322,6 +322,12 @@ describe("device remove", () => {
     expect(env()).toEqual({ X: "1" });
   });
 
+  it("clears a quoted default with an inline comment", async () => {
+    seed(CORE, 'MIKROMCP_DEFAULT_ROUTER="core-01" # default router\nX=1\n');
+    await runDeviceRemove("core-01", { yes: true });
+    expect(env()).toEqual({ X: "1" });
+  });
+
   it("keeps credentials another device still uses", async () => {
     seed(
       CORE +
