@@ -458,6 +458,13 @@ Contributed by [@f0086](https://github.com/f0086).
 - **Easier to run.** A single router from three `MIKROMCP_ROUTER_*` variables with no `routers.yaml`; `reload_config` and `SIGHUP` re-read `routers.yaml` and `identities.yaml`; `MIKROMCP_READ_ONLY` and `MIKROMCP_TOOLSETS` shrink the tool list to fit small context windows, and HTTP `tools/list` follows the caller's identity.
 - **Hardening.** Host, Origin and client-IP checks on the HTTP transport, and a read-back for SwOS management writes the switch no longer answers.
 
+## ✅ v1.19 — Device CLI
+
+**Goal:** Let users add routers and switches without writing YAML ([#170](https://github.com/AliKarami/MikroMCP/issues/170)).
+
+- **`mikromcp device add`, `list`, `remove`.** One command for RouterOS routers and SwOS switches: type-specific questions, a connection test, the server's own schema check before writing, comments in `routers.yaml` kept, and credentials merged into `.env`.
+- **`mikromcp init` on the same flow.** The wizard sets up a SwOS switch too, and no longer wipes an existing `.env` when run again.
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.
