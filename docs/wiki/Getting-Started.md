@@ -107,22 +107,40 @@ With this setup, run `mikromcp doctor` (Step 4) with the same three variables ex
 
 ### Guided: the setup wizard
 
-For several routers, SSH keys or HTTP identities, the interactive wizard writes your config files and tests the connection:
+For several devices, SSH keys or HTTP identities, the interactive wizard writes your config files and tests the connection:
 
 ```bash
 mikromcp init
 ```
 
 The wizard will:
-1. Ask for your router's IP, port, and TLS settings
-2. Ask for a router ID (e.g. `core-01`) and credentials
-3. Write `~/.mikromcp/routers.yaml` and `~/.mikromcp/.env` (including `MIKROMCP_DEFAULT_ROUTER` set to your router ID)
-4. Optionally register the server with Claude Desktop
-5. Print next-step instructions including a pointer to the usage skill
+1. Ask whether the device is a RouterOS router or a SwOS / SwOS Lite switch
+2. Ask for its ID (e.g. `core-01`), address, TLS settings (RouterOS only) and credentials
+3. Test the connection, and let you go back before anything is written if it fails
+4. Write `~/.mikromcp/routers.yaml` and `~/.mikromcp/.env` (including `MIKROMCP_DEFAULT_ROUTER` set to your device ID). Existing files are merged: devices, identities and `.env` settings already there are kept
+5. Optionally create an HTTP identity and register the server with Claude Desktop
+6. Print next-step instructions including a pointer to the usage skill
 
 Once complete, skip to [Step 5](#step-5--connect-to-your-ai-assistant).
 
 > **Tip:** Because the wizard sets `MIKROMCP_DEFAULT_ROUTER`, you can omit `routerId` in tool calls for single-router setups. MikroMCP will route to your configured router automatically.
+
+### Adding more devices
+
+`mikromcp device` manages the devices in `routers.yaml` (the file `MIKROMCP_CONFIG_PATH` names, `~/.mikromcp/routers.yaml` by default) without running the whole wizard again:
+
+```bash
+mikromcp device add                # asks for the device type
+mikromcp device add --type swos    # a SwOS / SwOS Lite switch; --type routeros for a router
+mikromcp device list               # id, type, address, tags, default, whether credentials are set
+mikromcp device remove core-02     # asks first; -y skips the questions
+```
+
+`device add` asks the same questions as the wizard, offers a connection test, and checks the result against the server's own schema before it writes anything. Comments and formatting in `routers.yaml` are kept. Credentials go into `~/.mikromcp/.env` (created owner-only, `0600`) next to the ones already there. If the credential prefix you give is already used by another device, it offers to share that device's credentials instead of asking again. An ID that already exists is only replaced after you confirm.
+
+`device remove` deletes the entry and offers to remove its `_USER` / `_PASS` lines from `.env` unless another device still uses them. If the device was `MIKROMCP_DEFAULT_ROUTER`, that line is removed too.
+
+A running server reads `routers.yaml` again on `SIGHUP` or `reload_config` (see [Reloading without a restart](Configuration.md#reloading-without-a-restart)), but `.env` only at startup. So after adding a device with new credentials, restart your MCP client; a device that shares existing credentials only needs a reload.
 
 ### Manual config (alternative)
 
