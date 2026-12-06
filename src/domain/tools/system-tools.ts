@@ -50,20 +50,39 @@ const inputSchema = z
   })
   .strict();
 
+type SectionData = Record<string, unknown> | Record<string, unknown>[];
+
 async function fetchSection(
   context: ToolContext,
   section: Exclude<Section, "all">,
-): Promise<Record<string, unknown>> {
+): Promise<SectionData> {
   const path = SECTION_PATHS[section];
-  const result = await context.routerClient.get<Record<string, string>>(path);
-  // Single-object resources return an array with one element
-  if (Array.isArray(result) && result.length > 0) {
-    return result[0] as Record<string, unknown>;
+  const result = await context.routerClient.get<Record<string, unknown>>(path);
+  const rows = Array.isArray(result) ? result : result ? [result] : [];
+  // RouterOS 7 lists system/health as one row per sensor; every other section is a single record
+  if (section === "health") {
+    return rows.map(({ ".id": _id, ...sensor }) => sensor);
   }
-  return (result as unknown as Record<string, unknown>) ?? {};
+  return rows[0] ?? {};
 }
 
-function buildTextSummary(sections: Record<string, Record<string, unknown>>): string {
+function formatHealth(health: SectionData): string[] {
+  if (!Array.isArray(health)) {
+    return Object.entries(health).map(([key, value]) => `  ${key}: ${String(value)}`);
+  }
+  if (health.length === 0) return ["  No sensors reported"];
+  return health.map((sensor) => {
+    if (sensor.name === undefined) {
+      return `  ${Object.entries(sensor)
+        .map(([key, value]) => `${key}: ${String(value)}`)
+        .join(", ")}`;
+    }
+    const unit = sensor.type !== undefined && sensor.type !== "" ? ` ${String(sensor.type)}` : "";
+    return `  ${String(sensor.name)}: ${String(sensor.value)}${unit}`;
+  });
+}
+
+function buildTextSummary(sections: Record<string, SectionData>): string {
   const lines: string[] = [];
 
   if (sections.resource) {
@@ -104,11 +123,8 @@ function buildTextSummary(sections: Record<string, Record<string, unknown>>): st
   }
 
   if (sections.health) {
-    const h = sections.health as Record<string, string>;
     lines.push(`Health:`);
-    for (const [key, value] of Object.entries(h)) {
-      if (key !== ".id") lines.push(`  ${key}: ${value}`);
-    }
+    lines.push(...formatHealth(sections.health));
   }
 
   if (sections.clock) {
@@ -126,7 +142,7 @@ const getSystemStatusTool: ToolDefinition = {
   name: "get_system_status",
   title: "Get System Status",
   description:
-    "Retrieve system status information from a MikroTik router including resource usage, identity, license, routerboard details, health sensors, and clock.",
+    "Retrieve system status information from a MikroTik router including resource usage, identity, license, routerboard details, health sensors, and clock. The health section lists every sensor the router reports (name, value, unit type).",
   inputSchema,
   annotations: {
     readOnlyHint: true,
@@ -143,7 +159,7 @@ const getSystemStatusTool: ToolDefinition = {
     log.info({ routerId: context.routerId, sections: requestedSections }, "Fetching system status");
 
     try {
-      const results: Record<string, Record<string, unknown>> = {};
+      const results: Record<string, SectionData> = {};
 
       for (const section of requestedSections) {
         try {
@@ -157,7 +173,9 @@ const getSystemStatusTool: ToolDefinition = {
       }
 
       if (!context.swosClient) {
-        recordRouterVersion(context.routerId, context.routerConfig.host, results.resource?.version);
+        const resource = results.resource;
+        const version = resource && !Array.isArray(resource) ? resource.version : undefined;
+        recordRouterVersion(context.routerId, context.routerConfig.host, version);
       }
 
       const content = buildTextSummary(results);

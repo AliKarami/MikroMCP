@@ -10,6 +10,12 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+### Changed
+- `get_system_status` returns `sections.health` as a list with one entry per sensor (`[{ name, value, type }, ...]`) instead of a single object. Clients that read `sections.health` from the structured output need to read a list.
+
+### Fixed
+- `get_system_status` reports every health sensor. RouterOS 7 lists `/system/health` as one row per sensor, and only the first was kept, so CPU temperature and supply voltage were missing on routers such as the RB5009, where the first row is PoE consumption. The text summary now prints one line per sensor, such as `cpu-temperature: 31 C`, and `No sensors reported` on a router without any (a CHR) ([#173](https://github.com/AliKarami/MikroMCP/issues/173)).
+
 ## [1.19.0] - 2026-12-04
 
 Adding a router or switch no longer means editing YAML. `mikromcp device add` asks the questions for a RouterOS router or a SwOS switch, tests the connection, and writes `routers.yaml` and `.env`; `device list` and `device remove` manage what is there. Requested in [#170](https://github.com/AliKarami/MikroMCP/issues/170) by [@Laznology](https://github.com/Laznology). This release also fixes `mikromcp init` wiping an existing `.env` when run a second time.

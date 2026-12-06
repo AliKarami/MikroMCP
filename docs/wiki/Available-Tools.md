@@ -10,7 +10,7 @@ Read tools are safe to call freely — they carry auto-retry with exponential ba
 
 ### `get_system_status` — Read
 
-CPU load, memory, uptime, firmware version, and router identity in one call.
+CPU load, memory, uptime, firmware version, and router identity in one call. The `health` section is a list with one entry per sensor the router reports (`name`, `value`, and the unit in `type`, such as `cpu-temperature`, `31`, `C`); a router without sensors, such as a CHR, returns an empty list.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -18,6 +18,8 @@ CPU load, memory, uptime, firmware version, and router identity in one call.
 | `sections` | string[] | `["all"]` | Sections to include: `resource`, `identity`, `license`, `routerboard`, `health`, `clock`, or `all` |
 
 **Example prompt:** "What's the CPU and memory usage on core-01?"
+
+**Example prompt (health):** "What is the CPU temperature and supply voltage on core-01?"
 
 ---
 
