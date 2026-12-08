@@ -216,6 +216,24 @@ describe("wireguardTools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect((sc.interfaces as unknown[]).length).toBe(1);
     });
+
+    it("redacts the interface private key", async () => {
+      const ctx = makeContext(
+        fromWire([
+          {
+            ".id": "*1",
+            name: "wg0",
+            "private-key": "cHJpdmF0ZS1rZXktbWF0ZXJpYWwtMDEyMzQ1Njc4OWE=",
+            "public-key": "cHVibGljLWtleS1tYXRlcmlhbC0wMTIzNDU2Nzg5YWI=",
+          },
+        ]),
+      );
+      const result = await listWgTool.handler({ routerId: "test-router" }, ctx);
+      const [iface] = result.structuredContent?.interfaces as Record<string, unknown>[];
+      expect(iface["private-key"]).toBe("<redacted>");
+      expect(iface["public-key"]).toBe("cHVibGljLWtleS1tYXRlcmlhbC0wMTIzNDU2Nzg5YWI=");
+      expect(JSON.stringify(result)).not.toContain("cHJpdmF0ZS1rZXktbWF0ZXJpYWwtMDEyMzQ1Njc4OWE=");
+    });
   });
 
   describe("list_wireguard_peers", () => {
@@ -232,6 +250,34 @@ describe("wireguardTools", () => {
       expect(result.content).toContain("endpoint-address=192.0.2.1");
       expect(result.content).toContain("endpoint-port=51820");
       expect(result.structuredContent?.peers).toEqual(peers);
+    });
+
+    it("redacts peer private and preshared keys", async () => {
+      const ctx = makeContext(
+        fromWire([
+          {
+            ".id": "*1",
+            interface: "wg0",
+            "public-key": "cHVibGljLWtleS1tYXRlcmlhbC0wMTIzNDU2Nzg5YWI=",
+            "private-key": "cGVlci1wcml2YXRlLWtleS0wMTIzNDU2Nzg5YWJjZGU=",
+            "preshared-key": "cHJlc2hhcmVkLWtleS0wMTIzNDU2Nzg5YWJjZGVmZ2g=",
+          },
+        ]),
+      );
+      const result = await listPeersTool.handler({ routerId: "test-router" }, ctx);
+      const [peer] = result.structuredContent?.peers as Record<string, unknown>[];
+      expect(peer["private-key"]).toBe("<redacted>");
+      expect(peer["preshared-key"]).toBe("<redacted>");
+      const json = JSON.stringify(result);
+      expect(json).not.toContain("cGVlci1wcml2YXRlLWtleS0wMTIzNDU2Nzg5YWJjZGU=");
+      expect(json).not.toContain("cHJlc2hhcmVkLWtleS0wMTIzNDU2Nzg5YWJjZGVmZ2g=");
+    });
+
+    it("leaves an empty preshared key unredacted so the model can tell none is set", async () => {
+      const ctx = makeContext(fromWire([{ ".id": "*1", interface: "wg0", "preshared-key": "" }]));
+      const result = await listPeersTool.handler({ routerId: "test-router" }, ctx);
+      const [peer] = result.structuredContent?.peers as Record<string, unknown>[];
+      expect(peer["preshared-key"]).toBe("");
     });
   });
 
@@ -528,6 +574,41 @@ describe("wireguardTools", () => {
       );
       const sc = result.structuredContent as Record<string, unknown>;
       expect(sc.action).toBe("already_exists");
+    });
+
+    it("redacts keys in the existing peer it returns", async () => {
+      const ctx = makeContext(
+        fromWire([
+          {
+            ".id": "*1",
+            interface: "wg0",
+            "public-key": testPublicKey,
+            "preshared-key": "cHJlc2hhcmVkLWtleS0wMTIzNDU2Nzg5YWJjZGVmZ2g=",
+          },
+        ]),
+      );
+      const result = await managePeerTool.handler(
+        { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
+        ctx,
+      );
+      const peer = result.structuredContent?.peer as Record<string, unknown>;
+      expect(peer["preshared-key"]).toBe("<redacted>");
+    });
+
+    it("redacts keys in the created peer it returns", async () => {
+      const ctx = makeContext([]);
+      (ctx.routerClient.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ".id": "*2",
+        interface: "wg0",
+        "public-key": testPublicKey,
+        "private-key": "cGVlci1wcml2YXRlLWtleS0wMTIzNDU2Nzg5YWJjZGU=",
+      });
+      const result = await managePeerTool.handler(
+        { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
+        ctx,
+      );
+      const peer = result.structuredContent?.peer as Record<string, unknown>;
+      expect(peer["private-key"]).toBe("<redacted>");
     });
 
     it("throws NOT_FOUND when removing non-existent peer", async () => {
