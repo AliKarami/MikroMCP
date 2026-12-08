@@ -314,6 +314,42 @@ describe("computeRestorePlan wire-value normalisation", () => {
   });
 });
 
+// Fields RouterOS 7.23.2 reports on /ip/route but rejects on create ("unknown
+// parameter inactive"), so rolling back a route removal failed.
+describe("computeRestorePlan read-only route fields", () => {
+  const removedRoute: RouterOSRecord = {
+    ".id": "*80000009",
+    disabled: false,
+    distance: 1,
+    "dst-address": "198.51.100.0/24",
+    dynamic: false,
+    gateway: "192.0.2.254",
+    "immediate-gw": "",
+    inactive: true,
+    "routing-table": "main",
+    scope: 30,
+    static: true,
+    "target-scope": 10,
+  };
+
+  it("re-creates a removed route without inactive, static or immediate-gw", () => {
+    const plan = computeRestorePlan("ip/route", [removedRoute], []);
+    expect(plan.toCreate).toHaveLength(1);
+    expect(plan.toCreate[0]).not.toHaveProperty("inactive");
+    expect(plan.toCreate[0]).not.toHaveProperty("static");
+    expect(plan.toCreate[0]).not.toHaveProperty("immediate-gw");
+    expect(plan.toCreate[0]).toMatchObject({ gateway: "192.0.2.254", distance: 1 });
+  });
+
+  it("does not count a route going active as a change to restore", () => {
+    const now = { ...removedRoute, inactive: false, "immediate-gw": "192.0.2.254%ether1" };
+    const plan = computeRestorePlan("ip/route", [removedRoute], [now]);
+    expect(plan.toUpdate).toEqual([]);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toRemove).toEqual([]);
+  });
+});
+
 describe("applyRestorePlan", () => {
   it("calls create for toCreate records (strips .id)", async () => {
     const client = {

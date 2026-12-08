@@ -33,6 +33,7 @@ Each release section covers changes **since the previous release only**.
   - `torch`: the 20 busiest flows, where it used to print the first 10 in capture order with no word about the rest; it now says how many more there are.
   - `ping`: min and max RTT. `bandwidth_test`: lost packets. `list_journal`: each entry's parameters (capped at 120 characters).
   - `get_swos_endpoint` no longer tells a text-only client to look in `structuredContent` when it cuts the text.
+- `rollback_change` can restore a removed route. RouterOS reports `inactive`, `static` and `immediate-gw` on `/ip/route` but rejects them on create, and the snapshot kept them, so the rollback failed with `unknown parameter`. They are now treated as runtime state: never written back, and a route only going active is no longer counted as a change to restore. Snapshots taken before this fix are restored correctly too.
 
 ## [1.19.0] - 2026-12-04
 

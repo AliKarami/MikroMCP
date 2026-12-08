@@ -31,6 +31,11 @@ export const RUNTIME_FIELDS: ReadonlySet<string> = new Set([
   "rx-packet",
   "tx-packet",
   "uptime",
+  // Route state RouterOS reports on /ip/route (and `inactive` on the OpenVPN server)
+  // but rejects on create or set: "unknown parameter inactive" (RouterOS 7.23.2).
+  "inactive",
+  "static",
+  "immediate-gw",
   // Read-only fields on set-menu singletons. Harmless in a normal diff, but a
   // singleton is restored by writing the whole record back through /set, and
   // RouterOS rejects the request outright if it carries a read-only parameter.
