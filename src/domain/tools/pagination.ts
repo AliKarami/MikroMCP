@@ -55,3 +55,14 @@ export function listContent<T>(
   if (page.length === 0) return header;
   return [header, ...page.map((item) => `  ${renderItem(item)}`)].join("\n");
 }
+
+/**
+ * One `  key: value` line per field of a single settings record (`.id` left out, an
+ * empty value shown as `(none)`), for a getter's text: some clients give the model
+ * only the text, so it must carry the whole record rather than a summary.
+ */
+export function recordLines(record: Record<string, unknown>): string[] {
+  return Object.entries(record)
+    .filter(([key]) => key !== ".id")
+    .map(([key, value]) => `  ${key}: ${value === "" ? "(none)" : String(value)}`);
+}

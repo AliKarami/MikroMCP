@@ -32,6 +32,24 @@ function swosResourceRecord(sys: unknown): Record<string, string> {
   };
 }
 
+function present(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function healthDetail(resource: Record<string, unknown> | undefined): string {
+  if (!resource) return "";
+  const parts: string[] = [];
+  if (present(resource.version)) parts.push(`version ${String(resource.version)}`);
+  if (present(resource.uptime)) parts.push(`uptime ${String(resource.uptime)}`);
+  if (present(resource["cpu-load"])) parts.push(`CPU ${String(resource["cpu-load"])}%`);
+  if (present(resource["free-memory"]) && present(resource["total-memory"])) {
+    parts.push(
+      `memory ${String(resource["free-memory"])} free of ${String(resource["total-memory"])}`,
+    );
+  }
+  return parts.length > 0 ? `: ${parts.join(", ")}` : "";
+}
+
 const checkHealthInputSchema = z
   .object({
     routerId,
@@ -619,7 +637,7 @@ export function createFleetTools(baseTools: ToolDefinition[]): ToolDefinition[] 
         };
 
         return {
-          content: `Router ${context.routerId} is healthy (${latencyMs}ms)`,
+          content: `Router ${context.routerId} is healthy (${latencyMs}ms)${healthDetail(resource)}`,
           structuredContent: result,
         };
       } catch (err) {

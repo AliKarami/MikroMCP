@@ -3,6 +3,7 @@ import {
   recordRouterVersion,
 } from "../../../src/domain/router-observations.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fromWire } from "../helpers/wire.js";
 import { z } from "zod";
 import { systemTools } from "../../../src/domain/tools/system-tools.js";
 import { createFleetTools } from "../../../src/domain/tools/fleet-tools.js";
@@ -505,6 +506,29 @@ describe("fleet-tools", () => {
         (result.structuredContent as Record<string, unknown>).latencyMs,
       ).toBeGreaterThanOrEqual(0);
       expect(result.content).toContain("is healthy");
+    });
+
+    // Some clients give the model only the text, and the description promises these.
+    it("puts the version, uptime, CPU load and memory in the text", async () => {
+      const ctx = makeContext({
+        routerClient: {
+          get: vi.fn().mockResolvedValue(
+            fromWire([
+              {
+                version: "7.14",
+                uptime: "1d00:00:00",
+                "cpu-load": "0",
+                "free-memory": "100000",
+                "total-memory": "500000",
+              },
+            ]),
+          ),
+        } as unknown as RouterOSRestClient,
+      });
+      const result = await healthTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toMatch(
+        /^Router test-router is healthy \(\d+ms\): version 7\.14, uptime 1d00:00:00, CPU 0%, memory 100000 free of 500000$/,
+      );
     });
 
     it("returns healthy=false (no throw) when routerClient.get throws", async () => {

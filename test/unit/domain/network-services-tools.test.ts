@@ -222,6 +222,22 @@ describe("networkServicesTools", () => {
       expect(sc.settings).toBeDefined();
     });
 
+    it("prints every setting in the text", async () => {
+      const ctx = makeContext([
+        { enabled: "true", contact: "noc@example.net", location: "rack 4", "trap-target": "" },
+      ]);
+      const result = await getSnmpSettingsTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toBe(
+        [
+          "SNMP settings on test-router:",
+          "  enabled: true",
+          "  contact: noc@example.net",
+          "  location: rack 4",
+          "  trap-target: (none)",
+        ].join("\n"),
+      );
+    });
+
     it("throws NOT_FOUND when array is empty", async () => {
       const ctx = makeContext([]);
       await expect(
@@ -237,6 +253,16 @@ describe("networkServicesTools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect(sc.routerId).toBe("test-router");
       expect(sc.settings).toBeDefined();
+    });
+
+    it("prints the servers, mode and status in the text", async () => {
+      const ctx = makeContext([
+        { enabled: "true", mode: "unicast", servers: "pool.ntp.org", status: "synchronized" },
+      ]);
+      const result = await getNtpSettingsTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain("  servers: pool.ntp.org");
+      expect(result.content).toContain("  mode: unicast");
+      expect(result.content).toContain("  status: synchronized");
     });
 
     it("throws NOT_FOUND when array is empty", async () => {

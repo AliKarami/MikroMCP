@@ -121,6 +121,28 @@ describe("upgradeTools", () => {
       expect(sc.routerboard).toBeNull();
     });
 
+    it("prints the channel and the RouterBOARD firmware versions in the text", async () => {
+      const result = await getStatusTool.handler({ routerId: "test-router" }, makeContext());
+      expect(result.content).toContain("channel=stable");
+      expect(result.content).toContain(
+        "RouterBOARD RB750Gr3 firmware: current=7.12.1 upgrade=7.14.2 (firmware upgrade available)",
+      );
+    });
+
+    // CHR and other x86 installs have no /system/routerboard: RouterOS answers 400.
+    it("still reports the package status when the routerboard read fails", async () => {
+      const ctx = makeContext();
+      (ctx.routerClient.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+        path === "system/routerboard"
+          ? Promise.reject(new Error("no such command or directory (routerboard)"))
+          : Promise.resolve([UPDATE_RECORD]),
+      );
+      const result = await getStatusTool.handler({ routerId: "test-router" }, ctx);
+      expect((result.structuredContent as Record<string, unknown>).routerboard).toBeNull();
+      expect(result.content).toContain("installed=7.12.1");
+      expect(result.content).not.toContain("RouterBOARD");
+    });
+
     it("throws enriched error on network failure", async () => {
       const ctx = makeContext();
       (ctx.routerClient.get as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("net"));

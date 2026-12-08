@@ -7,7 +7,7 @@ import type { RouterOSRecord } from "../../types.js";
 import { MikroMCPError, ErrorCategory } from "../errors/error-types.js";
 import { createLogger } from "../../observability/logger.js";
 
-import { paginate, listContent, compactFields } from "./pagination.js";
+import { paginate, listContent, compactFields, recordLines } from "./pagination.js";
 
 const log = createLogger("ovpn-tools");
 
@@ -395,7 +395,10 @@ const getOvpnServerTool: ToolDefinition = {
       const server = fetchOvpnServer(records, context.routerId);
 
       return {
-        content: `OpenVPN server on ${context.routerId}: enabled=${ovpnServerEnabled(server)}, port=${server.port}, protocol=${server.protocol}`,
+        content: [
+          `OpenVPN server on ${context.routerId}: enabled=${ovpnServerEnabled(server)}`,
+          ...recordLines(server),
+        ].join("\n"),
         structuredContent: { routerId: context.routerId, server },
       };
     } catch (err) {

@@ -383,6 +383,16 @@ describe("ovpnTools", () => {
       expect(r.content).toContain("enabled=true");
     });
 
+    it("prints the certificate, auth and cipher settings in the text", async () => {
+      const ctx = makeContext([
+        { ...sampleServer, certificate: "server-cert", auth: "sha256", cipher: "aes256-gcm" },
+      ]);
+      const r = await getServerTool.handler({ routerId: "test-router" }, ctx);
+      expect(r.content).toContain("  certificate: server-cert");
+      expect(r.content).toContain("  auth: sha256");
+      expect(r.content).toContain("  cipher: aes256-gcm");
+    });
+
     it("throws NOT_FOUND when OpenVPN package is not installed", async () => {
       const ctx = makeContext([]);
       await expect(getServerTool.handler({ routerId: "test-router" }, ctx)).rejects.toMatchObject({
