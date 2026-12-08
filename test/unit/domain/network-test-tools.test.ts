@@ -155,6 +155,23 @@ describe("networkTestTools", () => {
       expect(result.structuredContent).toMatchObject({ txMbps: 100, rxMbps: 50, lostPackets: "3" });
     });
 
+    it("prints lost packets in the text", async () => {
+      const ctx = makeContext([
+        {
+          ".section": "0",
+          status: "done testing",
+          "tx-current": "1000000",
+          "rx-current": "0",
+          "lost-packets": "3",
+        },
+      ]);
+      const result = await bandwidthTestTool.handler(
+        { routerId: "test-router", address: "10.0.0.2" },
+        ctx,
+      );
+      expect(result.content).toContain("lost=3");
+    });
+
     it("fails instead of reporting 0 Mbps when RouterOS returns no result", async () => {
       const ctx = makeContext([]);
       await expect(

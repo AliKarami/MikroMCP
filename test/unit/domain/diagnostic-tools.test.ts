@@ -217,6 +217,12 @@ describe("diagnostic tools", () => {
       expect(sc.avgRtt).toBe("12ms");
     });
 
+    it("prints min and max RTT in the text", async () => {
+      const ctx = makeContext(PING_SSH_OUTPUT);
+      const result = await pingTool.handler({ routerId: "test-router", address: "8.8.8.8" }, ctx);
+      expect(result.content).toContain("min=10ms avg=12ms max=15ms");
+    });
+
     it("sends address, count, and size in the SSH command", async () => {
       const ctx = makeContext(PING_SSH_OUTPUT);
       await pingTool.handler(
@@ -406,6 +412,23 @@ describe("diagnostic tools", () => {
       return { ctx, out, flows };
     }
 
+    it("prints the busiest flows first and says how many more there are", async () => {
+      const response = Array.from({ length: 25 }, (_, i) => ({
+        ".section": "1",
+        "ip-protocol": "tcp",
+        "mac-protocol": "ip",
+        "src-address": `10.0.0.${i + 1}`,
+        "dst-address": "192.0.2.1",
+        tx: String((i + 1) * 1000),
+        rx: "0",
+      }));
+      const { out } = await capture(response);
+      const flowLines = out.content.split("\n").filter((l) => l.startsWith("  tcp"));
+      expect(flowLines).toHaveLength(20);
+      expect(flowLines[0]).toContain("10.0.0.25");
+      expect(out.content).toContain("…and 5 more flows with less traffic");
+    });
+
     it("returns the flows of the final section only", async () => {
       // Real capture: section 1 holds 6 flows, the final section 2 holds 16.
       const { flows } = await capture(wan.response);
@@ -463,10 +486,11 @@ describe("diagnostic tools", () => {
       expect(out.content).toContain(`→ ${rendered}  tx=`);
     });
 
-    it("lists ten flows in the text but returns all of them", async () => {
+    it("lists up to twenty flows in the text and returns all of them", async () => {
       const { flows, out } = await capture(wan.response);
       expect(out.content).toContain(": 16 flows");
-      expect(out.content.split("\n").filter((l) => l.includes(" → "))).toHaveLength(10);
+      expect(out.content.split("\n").filter((l) => l.includes(" → "))).toHaveLength(16);
+      expect(out.content).not.toContain("more flows");
       expect(flows).toHaveLength(16);
     });
 

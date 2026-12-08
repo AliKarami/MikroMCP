@@ -410,7 +410,7 @@ const getSwosEndpointTool: ToolDefinition = {
       // text is capped, so a wide endpoint (stats.b) can't flood the context.
       const content =
         rendered.length > MAX_CONTENT_CHARS
-          ? `${rendered.slice(0, MAX_CONTENT_CHARS)}\n… truncated (${rendered.length} chars). Full decode is in structuredContent.`
+          ? `${rendered.slice(0, MAX_CONTENT_CHARS)}\n… truncated at ${MAX_CONTENT_CHARS} of ${rendered.length} chars.`
           : rendered;
       return {
         content,

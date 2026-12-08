@@ -18,6 +18,27 @@ const listScriptsInputSchema = z
   })
   .strict();
 
+// No other tool reads a script's body, and some clients give the model only the text.
+// Listing every script shows the start of each; a name filter shows it whole.
+const LIST_SOURCE_CAP = 500;
+const FULL_SOURCE_CAP = 65536;
+
+function sourceLines(source: unknown, cap: number): string[] {
+  if (source === undefined || source === "") return [];
+  const text = String(source);
+  const shown = text.length > cap ? text.slice(0, cap) : text;
+  // listContent indents only a row's first line, so these carry their own indent.
+  const lines = ["    source:", ...shown.split("\n").map((line) => `      ${line}`)];
+  if (text.length > cap) {
+    lines.push(
+      cap === LIST_SOURCE_CAP
+        ? `      … ${text.length - cap} more chars; pass name to see it whole`
+        : `      … ${text.length - cap} more chars`,
+    );
+  }
+  return lines;
+}
+
 const listScriptsTool: ToolDefinition = {
   name: "list_scripts",
   title: "List Scripts",
@@ -53,7 +74,14 @@ const listScriptsTool: ToolDefinition = {
           scripts as Record<string, string>[],
           scripts.length,
           0,
-          (s) => compactFields(s, ["name", "owner", "policy", "run-count", "last-started"]),
+          (s) =>
+            [
+              compactFields(s, ["name", "owner", "policy", "run-count", "last-started"]),
+              ...sourceLines(
+                s.source,
+                parsed.name === undefined ? LIST_SOURCE_CAP : FULL_SOURCE_CAP,
+              ),
+            ].join("\n"),
         ),
         structuredContent: { routerId: context.routerId, scripts, total: scripts.length },
       };

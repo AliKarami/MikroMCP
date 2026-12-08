@@ -25,6 +25,13 @@ Each release section covers changes **since the previous release only**.
 - `get_system_status` lists the sections that failed to load (such as `routerboard` on a CHR) in the text, where before it printed an empty header. It also prints a CPU load of `0%`, which it used to drop.
 - Every write tool's dry run lists its changes in the text, one `property: before → after` line under `Changes:`, wherever the tool returns a diff. Before, about 95 dry runs (PPPoE, OpenVPN, NTP, DNS, bridge, scheduler, scripts, firewall, and more) gave the diff only in `structuredContent`, so a client that shows the model only the text could not show the user what would change. This is done once, for single calls, `plan_changes` step previews and `bulk_execute` router results, so a new tool gets it too ([#178](https://github.com/AliKarami/MikroMCP/issues/178)).
 - `plan_changes` names a step that would fail once; it used to print `Step 1 (tool): Step 1 (tool): would fail — …`.
+- More fields that list and diagnostic tools returned only in `structuredContent` now appear in the text ([#178](https://github.com/AliKarami/MikroMCP/issues/178)):
+  - `list_scripts`: each script's source, the first 500 characters of each, or all of it when you pass `name`. No other tool reads a script's body.
+  - `list_wireguard_interfaces`: the interface public key. `list_wireguard_peers`: `last-handshake`, `rx` and `tx`.
+  - `list_wifi_interfaces`: the SSID, mode, band, channel and frequency (`configuration.*`/`channel.*` on RouterOS 7 WiFi, the bare names on `wireless`), and `running`.
+  - `torch`: the 20 busiest flows, where it used to print the first 10 in capture order with no word about the rest; it now says how many more there are.
+  - `ping`: min and max RTT. `bandwidth_test`: lost packets. `list_journal`: each entry's parameters (capped at 120 characters).
+  - `get_swos_endpoint` no longer tells a text-only client to look in `structuredContent` when it cuts the text.
 
 ## [1.19.0] - 2026-12-04
 

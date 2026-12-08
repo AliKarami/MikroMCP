@@ -64,7 +64,26 @@ const listWifiTool: ToolDefinition = {
           total,
           parsed.offset,
           (i) =>
-            compactFields(i, ["name", "master-interface", "mac-address", "disabled", "comment"]),
+            // ROS 7 /interface/wifi reports inline settings as configuration.* and channel.*;
+            // ROS 6 /interface/wireless uses the bare names. Absent fields are skipped.
+            compactFields(i, [
+              "name",
+              "ssid",
+              "configuration.ssid",
+              "configuration",
+              "mode",
+              "configuration.mode",
+              "band",
+              "channel.band",
+              "frequency",
+              "channel.frequency",
+              "channel",
+              "running",
+              "master-interface",
+              "mac-address",
+              "disabled",
+              "comment",
+            ]),
         ),
         structuredContent: {
           routerId: context.routerId,

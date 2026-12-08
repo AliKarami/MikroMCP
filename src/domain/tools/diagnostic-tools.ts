@@ -92,7 +92,7 @@ const pingTool: ToolDefinition = {
       const maxRtt = output.match(/max-rtt=(\S+)/)?.[1] ?? null;
 
       return {
-        content: `Ping ${parsed.address} from ${context.routerId}: sent=${s} received=${r} loss=${loss} avg=${avgRtt}`,
+        content: `Ping ${parsed.address} from ${context.routerId}: sent=${s} received=${r} loss=${loss} min=${minRtt ?? "?"} avg=${avgRtt} max=${maxRtt ?? "?"}`,
         structuredContent: {
           routerId: context.routerId,
           address: parsed.address,
@@ -232,6 +232,9 @@ export function formatBps(bps: number): string {
   return `${Number(value.toFixed(1))}${BPS_UNITS[unit]}`;
 }
 
+/** Flows printed in torch's text, busiest first; the rest are counted. */
+const TORCH_TEXT_FLOWS = 20;
+
 function torchEndpoint(address: unknown, port: unknown): string {
   if (!address) return "*";
   if (!port) return String(address);
@@ -274,9 +277,18 @@ const torchTool: ToolDefinition = {
       const lines = [
         `Torch on ${parsed.interface} (${parsed.duration}s) from ${context.routerId}: ${flows.length} flows`,
       ];
-      for (const flow of flows.slice(0, 10)) {
+      const busiest = [...flows].sort(
+        (a, b) => Number(b.tx ?? 0) + Number(b.rx ?? 0) - (Number(a.tx ?? 0) + Number(a.rx ?? 0)),
+      );
+      for (const flow of busiest.slice(0, TORCH_TEXT_FLOWS)) {
         lines.push(
           `  ${flow.ipProtocol || flow.macProtocol || "?"}  ${torchEndpoint(flow.srcAddress, flow.srcPort)} → ${torchEndpoint(flow.dstAddress, flow.dstPort)}  tx=${formatBps(Number(flow.tx ?? 0))}  rx=${formatBps(Number(flow.rx ?? 0))}`,
+        );
+      }
+
+      if (busiest.length > TORCH_TEXT_FLOWS) {
+        lines.push(
+          `  …and ${busiest.length - TORCH_TEXT_FLOWS} more flows with less traffic; filter by srcAddress or dstAddress to see them.`,
         );
       }
 

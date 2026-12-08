@@ -422,6 +422,7 @@ describe("swosTools", () => {
       );
       const sc = result.structuredContent as { data: Record<string, unknown> };
       expect(result.content).toContain("truncated");
+      expect(result.content).not.toContain("structuredContent");
       expect(Object.keys(sc.data)).toContain("1");
     });
   });

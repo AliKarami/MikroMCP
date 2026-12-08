@@ -835,6 +835,29 @@ describe("list_journal", () => {
     expect(entries[0].rollbackable).toBe(false);
   });
 
+  // Choosing which entry to roll back needs what each write changed, and some clients
+  // show the model only the text.
+  it("prints each entry's parameters in the text, capped", async () => {
+    const long = JSON.stringify({
+      id: "j-c",
+      ts: "2026-10-22T12:00:00Z",
+      tool: "run_command",
+      routerId: "edge-01",
+      params: { routerId: "edge-01", command: `:put "${"x".repeat(300)}"` },
+      snapshotIds: [],
+      phase: "attempt",
+    });
+    (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      `${ATTEMPT_A}\n${SUCCESS_A}\n${long}\n`,
+    );
+    const result = await makeTool().handler({}, makeContext());
+    expect(result.content).toContain('params {"action":"add","name":"vlan10"}');
+    const longLine = result.content.split("\n").find((l) => l.includes("j-c"))!;
+    expect(longLine).toContain('params {"command":":put');
+    expect(longLine).not.toContain("routerId");
+    expect(longLine).toMatch(/…$/);
+  });
+
   it("flags dry-run entries as not rollbackable even with snapshots", async () => {
     const dryAttempt = JSON.stringify({ ...JSON.parse(ATTEMPT_A), dryRun: true });
     (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(`${dryAttempt}\n`);

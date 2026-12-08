@@ -73,7 +73,7 @@ const bandwidthTestTool: ToolDefinition = {
       const txMbps = Math.round((txBps / 1_000_000) * 100) / 100;
       const rxMbps = Math.round((rxBps / 1_000_000) * 100) / 100;
       return {
-        content: `Bandwidth test to ${parsed.address}: TX=${txMbps} Mbps RX=${rxMbps} Mbps`,
+        content: `Bandwidth test to ${parsed.address}: TX=${txMbps} Mbps RX=${rxMbps} Mbps${result["lost-packets"] === undefined ? "" : ` lost=${String(result["lost-packets"])}`}`,
         structuredContent: {
           routerId: context.routerId,
           address: parsed.address,
