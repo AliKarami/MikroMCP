@@ -37,8 +37,10 @@ const VOLATILE_FIELDS_BY_PATH: Record<string, readonly string[]> = {
     "active-client-id",
     "active-server",
     "host-name",
-    "agent-circuit-id",
-    "agent-remote-id",
+    // What the last request carried. agent-circuit-id and agent-remote-id are not
+    // here: on a static lease they are the Option 82 values a request must match.
+    "active-agent-circuit-id",
+    "active-agent-remote-id",
     "radius",
     "blocked",
   ],

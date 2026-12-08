@@ -132,6 +132,24 @@ describe("fingerprintState", () => {
     expect(b).toBe(a);
   });
 
+  // On a static lease agent-circuit-id and agent-remote-id are the Option 82 values a
+  // request must match: configuration. What the last request carried is active-agent-*.
+  it("binds a lease's Option 82 match, but not the values a request last carried", async () => {
+    const lease: WireRecord = {
+      ".id": "*1",
+      address: "192.168.88.10",
+      "mac-address": "AA:BB:CC:DD:EE:FF",
+      "agent-circuit-id": "0102",
+      "active-agent-circuit-id": "0102",
+    };
+    const read = (record: WireRecord) =>
+      fingerprintState(clientWith({ "ip/dhcp-server/lease": [record] }), ["ip/dhcp-server/lease"]);
+    const a = await read(lease);
+    expect(await read({ ...lease, "active-agent-circuit-id": "0303" })).toBe(a);
+    expect(await read({ ...lease, "agent-circuit-id": "0303" })).not.toBe(a);
+    expect(await read({ ...lease, "agent-remote-id": "0A0B" })).not.toBe(a);
+  });
+
   it("ignores script and scheduler execution bookkeeping", async () => {
     const script: WireRecord = {
       ".id": "*1",
