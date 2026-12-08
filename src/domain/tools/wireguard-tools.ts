@@ -12,20 +12,6 @@ import { paginate, listContent, compactFields } from "./pagination.js";
 
 const log = createLogger("wireguard-tools");
 
-// RouterOS returns key material in plain text on these paths (interfaces and, since 7.15,
-// peers carry private-key; peers carry preshared-key). Results reach the MCP client, so
-// keep the field but hide its value; an empty value still shows that none is set.
-const SECRET_KEY_FIELDS = ["private-key", "preshared-key"] as const;
-const REDACTED = "<redacted>";
-
-function redactKeys<T extends Record<string, unknown>>(record: T): T {
-  const out: Record<string, unknown> = { ...record };
-  for (const field of SECRET_KEY_FIELDS) {
-    if (out[field] !== undefined && out[field] !== "") out[field] = REDACTED;
-  }
-  return out as T;
-}
-
 const listWgInputSchema = z
   .object({
     routerId,
@@ -49,12 +35,10 @@ const listWgTool: ToolDefinition = {
     const parsed = listWgInputSchema.parse(params);
     log.info({ routerId: context.routerId }, "Listing WireGuard interfaces");
     try {
-      const interfaces = (
-        await context.routerClient.get<RouterOSRecord>("interface/wireguard", {
-          limit: undefined,
-          offset: undefined,
-        })
-      ).map(redactKeys);
+      const interfaces = await context.routerClient.get<RouterOSRecord>("interface/wireguard", {
+        limit: undefined,
+        offset: undefined,
+      });
       const {
         items: paginated,
         total,
@@ -113,9 +97,9 @@ const listPeersTool: ToolDefinition = {
     );
     try {
       const filter = parsed.interface ? { interface: parsed.interface } : undefined;
-      const allPeers = (
-        await context.routerClient.get<RouterOSRecord>("interface/wireguard/peers", { filter })
-      ).map(redactKeys);
+      const allPeers = await context.routerClient.get<RouterOSRecord>("interface/wireguard/peers", {
+        filter,
+      });
 
       const { items: peers, total, hasMore } = paginate(allPeers, parsed.offset, parsed.limit);
 
@@ -303,7 +287,7 @@ const managePeerTool: ToolDefinition = {
           }
           return {
             content: `WireGuard peer with this public key already exists on "${parsed.interface}". No changes made.`,
-            structuredContent: { action: "already_exists", peer: redactKeys(existing[0]) },
+            structuredContent: { action: "already_exists", peer: existing[0] },
           };
         }
         if (parsed.dryRun) {
@@ -336,7 +320,7 @@ const managePeerTool: ToolDefinition = {
         log.info({ interface: parsed.interface, id: created[".id"] }, "WireGuard peer added");
         return {
           content: `Added WireGuard peer on "${parsed.interface}".`,
-          structuredContent: { action: "created", peer: redactKeys(created) },
+          structuredContent: { action: "created", peer: created },
         };
       }
 
