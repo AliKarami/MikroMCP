@@ -10,6 +10,12 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-09
+
+Two themes. Clients that show the model only a tool's text result (Claude Desktop, Claude Code) now see what used to be only in `structuredContent`: `fetch_url`'s body, every dry run's changes, `bulk_execute` and `apply_plan` per-router and per-step results with their journal IDs, rule IDs, script source, and more ([#175](https://github.com/AliKarami/MikroMCP/issues/175), [#178](https://github.com/AliKarami/MikroMCP/issues/178)). And `rollback_change` works: it failed on most paths it snapshots, because RouterOS rejects read-only fields the snapshots kept. Every snapshotted path is now covered by a live-router round-trip test.
+
+**Upgrading from 1.19.** `get_system_status` returns `sections.health` as a list of sensors instead of one object; a client that reads it from `structuredContent` needs the new shape. Snapshots taken by earlier versions restore correctly.
+
 ### Changed
 - `get_system_status` returns `sections.health` as a list with one entry per sensor (`[{ name, value, type }, ...]`) instead of a single object. Clients that read `sections.health` from the structured output need to read a list.
 

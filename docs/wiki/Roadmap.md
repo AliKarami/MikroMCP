@@ -244,6 +244,12 @@ IPv6 addresses, neighbors, DHCPv6 clients and routes; the IPv4 and IPv6 filter, 
 
 `mikromcp device add`, `device list` and `device remove` add and manage RouterOS routers and SwOS switches without hand-editing `routers.yaml`: type-specific questions, a connection test, a schema check before writing, and credentials merged into `.env`. `mikromcp init` uses the same flow, sets up switches too, and no longer wipes an existing `.env` when run again ([#170](https://github.com/AliKarami/MikroMCP/issues/170)).
 
+---
+
+## ✅ v1.20 — Text results and working rollback
+
+Clients that show the model only a tool's text (Claude Desktop, Claude Code) now get `fetch_url` bodies, every dry run's changes, fleet and plan results with journal IDs, rule IDs, settings, script source and more ([#175](https://github.com/AliKarami/MikroMCP/issues/175), [#178](https://github.com/AliKarami/MikroMCP/issues/178)). `rollback_change` restores every path it snapshots: read-only fields are dropped per path, named records are updated in place, and fields set after the snapshot are cleared ([#188](https://github.com/AliKarami/MikroMCP/issues/188)).
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.

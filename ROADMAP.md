@@ -465,6 +465,13 @@ Contributed by [@f0086](https://github.com/f0086).
 - **`mikromcp device add`, `list`, `remove`.** One command for RouterOS routers and SwOS switches: type-specific questions, a connection test, the server's own schema check before writing, comments in `routers.yaml` kept, and credentials merged into `.env`.
 - **`mikromcp init` on the same flow.** The wizard sets up a SwOS switch too, and no longer wipes an existing `.env` when run again.
 
+## ✅ v1.20 — Text results and working rollback
+
+**Goal:** Make every tool result usable by clients that show the model only the text, and make `rollback_change` restore what it snapshots ([#175](https://github.com/AliKarami/MikroMCP/issues/175), [#178](https://github.com/AliKarami/MikroMCP/issues/178), [#188](https://github.com/AliKarami/MikroMCP/issues/188)).
+
+- **Everything in the text.** `fetch_url` bodies, every dry run's `Changes:`, fleet and plan results with journal IDs, rule IDs, settings, script source, WireGuard and WiFi fields, diagnostics.
+- **Rollback that works.** Per-path read-only fields dropped, named records updated in place, fields set after the snapshot cleared; covered by a live-CHR round trip on every snapshotted path.
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.
