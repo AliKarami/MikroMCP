@@ -2161,7 +2161,7 @@ Run a RouterOS bandwidth test from the router to a remote host running a RouterO
 
 ### `fetch_url` — Write · Destructive
 
-Send an HTTP/HTTPS GET or POST request from the router. Response body returned inline (capped at 64 KB). Use `outputFile` to save to the router filesystem instead.
+Send an HTTP/HTTPS GET or POST request from the router. The response body is returned inline in the text result (capped at 64 KB, with `[TRUNCATED]` appended; `body_length` gives the full size). Use `outputFile` to save to the router filesystem instead.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
