@@ -219,7 +219,7 @@ const manageWifiTool: ToolDefinition = {
 
       if (parsed.dryRun) {
         return {
-          content: `Dry run: Would update WiFi interface "${parsed.name}": ${diff.map((d) => `${d.property}: ${d.before} → ${d.after}`).join(", ")}.`,
+          content: `Dry run: Would update WiFi interface "${parsed.name}".`,
           structuredContent: { action: "dry_run", diff },
         };
       }

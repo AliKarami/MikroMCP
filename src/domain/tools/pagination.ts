@@ -66,3 +66,36 @@ export function recordLines(record: Record<string, unknown>): string[] {
     .filter(([key]) => key !== ".id")
     .map(([key, value]) => `  ${key}: ${value === "" ? "(none)" : String(value)}`);
 }
+
+interface DiffEntry {
+  property: string;
+  before: unknown;
+  after: unknown;
+}
+
+function isDiff(value: unknown): value is DiffEntry[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (d) => d !== null && typeof d === "object" && typeof (d as DiffEntry).property === "string",
+    )
+  );
+}
+
+function diffValue(value: unknown): string {
+  return value === null || value === undefined || value === "" ? "(none)" : String(value);
+}
+
+/**
+ * A dry run's text with its diff appended, one `property: before → after` line each.
+ * Write tools put the diff in structuredContent; some clients give the model only the
+ * text, so without this it could not show the user what the change would do.
+ */
+export function withDryRunDiff(content: string, structured: Record<string, unknown>): string {
+  if (structured.action !== "dry_run" || !isDiff(structured.diff)) return content;
+  const lines = structured.diff.map(
+    (d) => `  ${d.property}: ${diffValue(d.before)} → ${diffValue(d.after)}`,
+  );
+  return [content, "Changes:", ...lines].join("\n");
+}

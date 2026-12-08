@@ -289,6 +289,22 @@ describe("executeToolCall", () => {
       expect(result.content[0].text).toContain("dryRun: false");
     });
 
+    // Some clients give the model only the text, so the change a dry run previews must be in it.
+    it("a dry run's diff is listed in the text", async () => {
+      const tool = makeWriteTool();
+      tool.handler = async () => ({
+        content: "Dry run: Would update X.",
+        structuredContent: {
+          action: "dry_run",
+          diff: [{ property: "mtu", before: "1500", after: "9000" }],
+        },
+      });
+      const result = await executeToolCall(tool, { routerId: "r1", dryRun: true }, makeDeps());
+      expect(result.content[0].text).toContain(
+        "Dry run: Would update X.\nChanges:\n  mtu: 1500 → 9000",
+      );
+    });
+
     it("a schema-defaulted dryRun (SwOS write tools default to true) is verdicted the same way", async () => {
       const tool = makeWriteTool([]);
       tool.inputSchema = z.object({

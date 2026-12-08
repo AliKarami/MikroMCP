@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { paginate, listContent, compactFields } from "../../../src/domain/tools/pagination.js";
+import {
+  paginate,
+  listContent,
+  compactFields,
+  withDryRunDiff,
+} from "../../../src/domain/tools/pagination.js";
 
 describe("paginate", () => {
   const items = Array.from({ length: 10 }, (_, i) => i);
@@ -75,6 +80,37 @@ describe("listContent", () => {
   it("reports an offset past the end of a non-empty list", () => {
     expect(listContent("Widgets", "r1", [], 3, 10, render)).toBe(
       "Widgets on r1: none of 3 (offset 10).",
+    );
+  });
+});
+
+describe("withDryRunDiff", () => {
+  it("appends one line per changed property to a dry run's text", () => {
+    const text = withDryRunDiff('Dry run: Would update PPPoE client "wan".', {
+      action: "dry_run",
+      diff: [
+        { property: "user", before: "old", after: "new" },
+        { property: "service-name", before: null, after: "isp" },
+        { property: "comment", before: "x", after: null },
+      ],
+    });
+    expect(text).toBe(
+      [
+        'Dry run: Would update PPPoE client "wan".',
+        "Changes:",
+        "  user: old → new",
+        "  service-name: (none) → isp",
+        "  comment: x → (none)",
+      ].join("\n"),
+    );
+  });
+
+  it("leaves a result alone that is not a dry run or has no diff", () => {
+    expect(withDryRunDiff("Updated.", { action: "updated", diff: [] })).toBe("Updated.");
+    expect(withDryRunDiff("Dry run.", { action: "dry_run" })).toBe("Dry run.");
+    expect(withDryRunDiff("Dry run.", { action: "dry_run", diff: [] })).toBe("Dry run.");
+    expect(withDryRunDiff("Dry run.", { action: "dry_run", diff: [{ other: 1 }] })).toBe(
+      "Dry run.",
     );
   });
 });

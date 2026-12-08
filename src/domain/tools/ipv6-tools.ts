@@ -499,7 +499,7 @@ const manageIpv6AddressTool: ToolDefinition = {
 
         if (parsed.dryRun) {
           return {
-            content: `Dry run: Would update IPv6 address ${target}: ${summary}.`,
+            content: `Dry run: Would update IPv6 address ${target}.`,
             structuredContent: { action: "dry_run", diff },
           };
         }
