@@ -141,6 +141,33 @@ describe("scripts tools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect((sc.scripts as unknown[]).length).toBe(1);
     });
+
+    // No other tool reads a script's body, and some clients show the model only the text.
+    it("prints each script's source under it, capped when listing all", async () => {
+      const long = `:log info "${"x".repeat(600)}"`;
+      const scripts = [
+        { ".id": "*1", name: "backup", source: ':log info "a"\n:log info "b"' },
+        { ".id": "*2", name: "big", source: long },
+      ];
+      const ctx = makeContext({ get: vi.fn().mockResolvedValue(scripts) });
+      const result = await listScriptsTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain(
+        '  name=backup\n    source:\n      :log info "a"\n      :log info "b"',
+      );
+      expect(result.content).toContain(
+        `… ${long.length - 500} more chars; pass name to see it whole`,
+      );
+    });
+
+    it("prints the whole source when filtered by name", async () => {
+      const long = `:log info "${"x".repeat(600)}"`;
+      const ctx = makeContext({
+        get: vi.fn().mockResolvedValue([{ ".id": "*2", name: "big", source: long }]),
+      });
+      const result = await listScriptsTool.handler({ routerId: "test-router", name: "big" }, ctx);
+      expect(result.content).toContain(long);
+      expect(result.content).not.toContain("more chars");
+    });
   });
 
   describe("manage_script handler - add", () => {

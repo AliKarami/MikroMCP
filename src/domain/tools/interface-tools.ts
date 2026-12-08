@@ -31,6 +31,19 @@ const listInputSchema = z
   })
   .strict();
 
+// The counters printed in the text when asked for; the fast-path (fp-*) and queue
+// counters stay in structuredContent only, to keep one line per interface readable.
+const TEXT_COUNTERS = [
+  "rx-byte",
+  "tx-byte",
+  "rx-packet",
+  "tx-packet",
+  "rx-drop",
+  "tx-drop",
+  "rx-error",
+  "tx-error",
+];
+
 const COUNTER_PROPS = [
   "tx-byte",
   "rx-byte",
@@ -119,7 +132,16 @@ const listInterfacesTool: ToolDefinition = {
 
       return {
         content: listContent("Interfaces", context.routerId, results, total, parsed.offset, (i) =>
-          compactFields(i, ["name", "type", "running", "disabled", "mtu", "comment"]),
+          compactFields(i, [
+            "name",
+            "type",
+            "running",
+            "disabled",
+            "mtu",
+            "mac-address",
+            ...(parsed.includeCounters ? TEXT_COUNTERS : []),
+            "comment",
+          ]),
         ),
         structuredContent: {
           routerId: context.routerId,

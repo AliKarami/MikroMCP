@@ -52,7 +52,16 @@ const listWgTool: ToolDefinition = {
           paginated,
           total,
           parsed.offset,
-          (i) => compactFields(i, ["name", "listen-port", "mtu", "running", "disabled", "comment"]),
+          (i) =>
+            compactFields(i, [
+              "name",
+              "listen-port",
+              "public-key",
+              "mtu",
+              "running",
+              "disabled",
+              "comment",
+            ]),
         ),
         structuredContent: {
           routerId: context.routerId,
@@ -117,6 +126,9 @@ const listPeersTool: ToolDefinition = {
               "endpoint-address",
               "endpoint-port",
               "allowed-address",
+              "last-handshake",
+              "rx",
+              "tx",
               "disabled",
             ]),
         ),

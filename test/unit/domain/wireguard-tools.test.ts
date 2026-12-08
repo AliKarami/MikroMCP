@@ -216,6 +216,14 @@ describe("wireguardTools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect((sc.interfaces as unknown[]).length).toBe(1);
     });
+
+    it("prints the interface public key, which the remote side needs", async () => {
+      const ctx = makeContext([
+        { ".id": "*1", name: "wg0", "listen-port": "51820", "public-key": "PUBKEY0=" },
+      ]);
+      const result = await listWgTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain("name=wg0 listen-port=51820 public-key=PUBKEY0=");
+    });
   });
 
   describe("list_wireguard_peers", () => {
@@ -232,6 +240,14 @@ describe("wireguardTools", () => {
       expect(result.content).toContain("endpoint-address=192.0.2.1");
       expect(result.content).toContain("endpoint-port=51820");
       expect(result.structuredContent?.peers).toEqual(peers);
+    });
+
+    it("prints the last handshake and traffic, the signal that a tunnel is up", async () => {
+      const peers = fromWire([
+        { ".id": "*1", interface: "wg0", "last-handshake": "1m12s", rx: "1024", tx: "2048" },
+      ]);
+      const result = await listPeersTool.handler({ routerId: "test-router" }, makeContext(peers));
+      expect(result.content).toContain("last-handshake=1m12s rx=1024 tx=2048");
     });
   });
 

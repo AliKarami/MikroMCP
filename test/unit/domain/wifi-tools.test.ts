@@ -79,6 +79,44 @@ describe("wifiTools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect((sc.interfaces as unknown[]).length).toBe(1);
     });
+
+    it("prints the SSID, band, channel and mode in the text (ROS 7 wifi)", async () => {
+      const ctx = makeContext([
+        {
+          ".id": "*1",
+          name: "wifi1",
+          "configuration.ssid": "MyNet",
+          "configuration.mode": "ap",
+          "channel.band": "5ghz-ax",
+          "channel.frequency": "5180",
+          running: "true",
+        },
+      ]);
+      const result = await listWifiTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain(
+        "name=wifi1 configuration.ssid=MyNet configuration.mode=ap channel.band=5ghz-ax channel.frequency=5180 running=true",
+      );
+    });
+
+    it("prints the SSID, band and frequency in the text (legacy wireless)", async () => {
+      const ctx = makeContext(
+        [
+          {
+            ".id": "*1",
+            name: "wlan1",
+            ssid: "MyNet",
+            mode: "ap-bridge",
+            band: "2ghz-b/g/n",
+            frequency: "2412",
+          },
+        ],
+        "6",
+      );
+      const result = await listWifiTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain(
+        "name=wlan1 ssid=MyNet mode=ap-bridge band=2ghz-b/g/n frequency=2412",
+      );
+    });
   });
 
   describe("list_wifi_clients", () => {

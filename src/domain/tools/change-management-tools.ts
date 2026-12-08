@@ -175,7 +175,7 @@ const listJournalTool: ToolDefinition = {
         : `Write journal: ${returned.length} of ${total}, newest first.`;
     const lines = returned.map(
       (e) =>
-        `  ${String(e.journalId)} ${String(e.tool)} ${String(e.routerId)} → ${e.status}${e.outcomeCode ? ` (${e.outcomeCode})` : ""}${e.dryRun ? " dry-run" : e.rollbackable ? "" : " not-rollbackable"} [${String(e.ts)}]`,
+        `  ${String(e.journalId)} ${String(e.tool)} ${String(e.routerId)} → ${e.status}${e.outcomeCode ? ` (${e.outcomeCode})` : ""}${e.dryRun ? " dry-run" : e.rollbackable ? "" : " not-rollbackable"} [${String(e.ts)}]${paramsSummary(e.params)}`,
     );
 
     return {
@@ -360,6 +360,17 @@ function describeRestorePlan(plan: RestorePlan, currentRaw: RouterOSRecord[]): s
   ];
   if (lines.length === 0) return `${plan.path}: already matches the snapshot`;
   return [`${plan.path}:`, ...lines.map((l) => `  ${l}`)].join("\n");
+}
+
+const JOURNAL_PARAMS_CHARS = 120;
+
+// Which entry to roll back depends on what each write changed; routerId is on the line already.
+function paramsSummary(params: unknown): string {
+  if (params === null || typeof params !== "object") return "";
+  const { routerId: _routerId, ...rest } = params as Record<string, unknown>;
+  if (Object.keys(rest).length === 0) return "";
+  const json = JSON.stringify(rest);
+  return ` params ${json.length > JOURNAL_PARAMS_CHARS ? `${json.slice(0, JOURNAL_PARAMS_CHARS)}…` : json}`;
 }
 
 interface AppliedStep {

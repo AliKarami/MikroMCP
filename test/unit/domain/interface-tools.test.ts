@@ -137,6 +137,24 @@ describe("list_interfaces", () => {
       expect(iface["fp-tx-byte"]).toBe(654321);
       expect(iface["tx-byte"]).toBe(1000);
     });
+
+    // The counters are what the caller asked for, and some clients show the model only the text.
+    it("prints the MAC address, and the counters when asked for", async () => {
+      const iface = { ...ifaceWithFpCounters, "mac-address": "AA:BB:CC:00:00:01", "rx-error": 3 };
+      const plain = await listInterfacesTool.handler(
+        { routerId: "test-router" },
+        makeContext([iface]),
+      );
+      expect(plain.content).toContain("mac-address=AA:BB:CC:00:00:01");
+      expect(plain.content).not.toContain("rx-byte");
+
+      const counted = await listInterfacesTool.handler(
+        { routerId: "test-router", includeCounters: true },
+        makeContext([iface]),
+      );
+      expect(counted.content).toContain("rx-byte=2000 tx-byte=1000 rx-error=3");
+      expect(counted.content).not.toContain("fp-rx-byte");
+    });
   });
 
   describe("handler - macAddress filter", () => {
