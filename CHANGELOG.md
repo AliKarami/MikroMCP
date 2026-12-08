@@ -28,6 +28,7 @@ Each release section covers changes **since the previous release only**.
 - More fields that list and diagnostic tools returned only in `structuredContent` now appear in the text ([#178](https://github.com/AliKarami/MikroMCP/issues/178)):
   - `list_scripts`: each script's source, the first 500 characters of each, or all of it when you pass `name`. No other tool reads a script's body.
   - `list_wireguard_interfaces`: the interface public key. `list_wireguard_peers`: `last-handshake`, `rx` and `tx`.
+  - `list_interfaces`: the MAC address, and with `includeCounters: true` the byte, packet, drop and error counters that were asked for.
   - `list_wifi_interfaces`: the SSID, mode, band, channel and frequency (`configuration.*`/`channel.*` on RouterOS 7 WiFi, the bare names on `wireless`), and `running`.
   - `torch`: the 20 busiest flows, where it used to print the first 10 in capture order with no word about the rest; it now says how many more there are.
   - `ping`: min and max RTT. `bandwidth_test`: lost packets. `list_journal`: each entry's parameters (capped at 120 characters).
