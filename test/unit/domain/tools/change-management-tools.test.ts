@@ -701,6 +701,29 @@ describe("rollback_change", () => {
     );
   });
 
+  it("dryRun names a field the rollback clears as (unset)", async () => {
+    (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      `${JOURNAL_LINE_ATTEMPT}\n${JOURNAL_LINE_SUCCESS}\n`,
+    );
+    (nodeFsp.readFile as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      JSON.stringify({
+        id: "20260517-snap-1",
+        routerId: "edge-01",
+        path: "ip/route",
+        ts: "2026-05-17T10:00:00Z",
+        records: [ROUTE_RECORD],
+      }),
+    );
+    const rollbackTool = createChangeManagementTools([]).find((t) => t.name === "rollback_change")!;
+
+    const result = await rollbackTool.handler(
+      { routerId: "edge-01", journalId: "j-abc", dryRun: true },
+      makeContext([{ ...ROUTE_RECORD, comment: "added later" }]),
+    );
+
+    expect(result.content).toContain("  update *1: comment added later → (unset)");
+  });
+
   it("throws NOT_FOUND for unknown journalId", async () => {
     (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce("");
     const tools = createChangeManagementTools([]);
