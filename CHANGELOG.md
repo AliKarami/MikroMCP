@@ -17,11 +17,6 @@ Each release section covers changes **since the previous release only**.
 - `get_system_status` reports every health sensor. RouterOS 7 lists `/system/health` as one row per sensor, and only the first was kept, so CPU temperature and supply voltage were missing on routers such as the RB5009, where the first row is PoE consumption. The text summary now prints one line per sensor, such as `cpu-temperature: 31 C`, and `No sensors reported` on a router without any (a CHR) ([#173](https://github.com/AliKarami/MikroMCP/issues/173)).
 - `fetch_url` puts the response body in the text result, not only in `structuredContent`. Clients that give the model only the text (Claude Desktop, Claude Code) saw just `status=200 body_length=618` and never the body. `body_length` now reports the real size of a body over 64 KB instead of the truncated length plus the marker, and the structured result gains `bodyLength` and `truncated` ([#175](https://github.com/AliKarami/MikroMCP/issues/175)).
 
-### Security
-- `list_wireguard_interfaces`, `list_wireguard_peers` and `manage_wireguard_peer` no longer return WireGuard key material. RouterOS sends `private-key` (interfaces, and peers since 7.15) and `preshared-key` (peers) in plain text, and these tools passed the records through, so the keys reached the MCP client in the structured result. The fields are kept with the value `<redacted>`; an empty value is left as is, so a peer without a preshared key still shows none is set.
-
----
-
 ## [1.19.0] - 2026-12-04
 
 Adding a router or switch no longer means editing YAML. `mikromcp device add` asks the questions for a RouterOS router or a SwOS switch, tests the connection, and writes `routers.yaml` and `.env`; `device list` and `device remove` manage what is there. Requested in [#170](https://github.com/AliKarami/MikroMCP/issues/170) by [@Laznology](https://github.com/Laznology). This release also fixes `mikromcp init` wiping an existing `.env` when run a second time.
