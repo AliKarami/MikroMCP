@@ -244,11 +244,25 @@ function recordSignature(record: RouterOSRecord): string {
     .join(";");
 }
 
+// RouterOS leaves an empty field out of a list record, so a missing field and an
+// empty one are the same value.
 function recordsAreEqual(a: RouterOSRecord, b: RouterOSRecord): boolean {
-  const keysA = Object.keys(a).filter((k) => k !== ".id");
-  const keysB = Object.keys(b).filter((k) => k !== ".id");
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((k) => normalizeWireValue(a[k]) === normalizeWireValue(b[k] ?? ""));
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete(".id");
+  return [...keys].every((k) => normalizeWireValue(a[k] ?? "") === normalizeWireValue(b[k] ?? ""));
+}
+
+/**
+ * The snapshot record to write back, without its `.id`. A field the current record
+ * has but the snapshot lacks was set after the snapshot, while it was empty, so it
+ * is written empty: leaving it out of the write would keep the new value.
+ */
+function restoreData(before: RouterOSRecord, current: RouterOSRecord | undefined) {
+  const { ".id": _id, ...data } = before as Record<string, RouterOSValue>;
+  for (const [k, v] of Object.entries(current ?? {})) {
+    if (k !== ".id" && !(k in data) && normalizeWireValue(v) !== "") data[k] = "";
+  }
+  return data;
 }
 
 function hasDuplicateKeys(records: RouterOSRecord[], keys: readonly string[]): boolean {
@@ -310,9 +324,8 @@ export function computeRestorePlan(
       return { path, toCreate: [], toRemove: [], toUpdate: [], warnings };
     }
 
-    const { ".id": _id, ...data } = beforeRecord;
     const toSet = Object.fromEntries(
-      Object.entries(data).map(([k, v]) => [k, String(v)]),
+      Object.entries(restoreData(beforeRecord, currentRecord)).map(([k, v]) => [k, String(v)]),
     ) as Record<string, string>;
     return { path, toCreate: [], toRemove: [], toUpdate: [], toSet, warnings };
   }
@@ -348,8 +361,10 @@ export function computeRestorePlan(
     if (!currentRecord) {
       toCreate.push(beforeRecord);
     } else if (!recordsAreEqual(beforeRecord, currentRecord)) {
-      const { ".id": _, ...data } = beforeRecord;
-      toUpdate.push({ currentId: currentRecord[".id"], data: data as Record<string, string> });
+      toUpdate.push({
+        currentId: currentRecord[".id"],
+        data: restoreData(beforeRecord, currentRecord) as Record<string, string>,
+      });
     }
   }
 

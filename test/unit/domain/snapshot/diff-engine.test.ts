@@ -450,6 +450,40 @@ describe("computeRestorePlan updates named records in place", () => {
   });
 });
 
+// RouterOS leaves an empty field out of a list record. A field set after the
+// snapshot is absent from the snapshot record, and writing that record back would
+// leave it set; restore writes it empty instead.
+describe("computeRestorePlan clears fields set after the snapshot", () => {
+  const script = { ".id": "*1", name: "backup", source: ":log info x" };
+
+  it("writes an empty value for a field the snapshot record lacks", () => {
+    const plan = computeRestorePlan("system/script", [script], [{ ...script, comment: "added" }]);
+    expect(plan.toUpdate).toEqual([
+      { currentId: "*1", data: { name: "backup", source: ":log info x", comment: "" } },
+    ]);
+  });
+
+  it("treats an empty field and a missing one as the same", () => {
+    const plan = computeRestorePlan("system/script", [script], [{ ...script, comment: "" }]);
+    expect(plan.toUpdate).toEqual([]);
+  });
+
+  it("does not clear runtime or read-only fields", () => {
+    const current = { ...script, comment: "added", "run-count": 4, "last-started": "x" };
+    const [update] = computeRestorePlan("system/script", [script], [current]).toUpdate;
+    expect(update!.data).toEqual({ name: "backup", source: ":log info x", comment: "" });
+  });
+
+  it("clears a singleton field the snapshot lacks", () => {
+    const plan = computeRestorePlan(
+      "snmp",
+      [{ enabled: false }],
+      [{ enabled: false, contact: "x" }],
+    );
+    expect(plan.toSet).toEqual({ enabled: "false", contact: "" });
+  });
+});
+
 describe("applyRestorePlan", () => {
   it("calls create for toCreate records (strips .id)", async () => {
     const client = {

@@ -86,6 +86,36 @@ describe("restore writes back only what RouterOS accepts", () => {
     expect((await find(path, data))?.comment).toBe("zz-itest-before");
   });
 
+  it.each(FIXTURES)("%s: a comment added after the snapshot is cleared", async (path, data) => {
+    const { ".id": id } = (await find(path, data))!;
+    await client.update(path, id, { comment: "" });
+    const snapshot = await client.get<RouterOSRecord>(path);
+    await client.update(path, id, { comment: "zz-itest-added" });
+
+    await applyRestorePlan(computeRestorePlan(path, snapshot, await client.get(path)), client);
+
+    expect((await find(path, data))?.comment ?? "").toBe("");
+  });
+
+  // Not free text: RouterOS reads an emptied pref-src back as "", which counts as unset.
+  it("ip/route: a pref-src set after the snapshot is cleared", async () => {
+    const dst = { "dst-address": "198.51.100.0/24", gateway: "192.0.2.254" };
+    const { ".id": id } = await client.create("ip/route", dst);
+    try {
+      const snapshot = await client.get<RouterOSRecord>("ip/route");
+      await client.update("ip/route", id, { "pref-src": "172.30.16.2" });
+
+      const plan = computeRestorePlan("ip/route", snapshot, await client.get("ip/route"));
+      await applyRestorePlan(plan, client);
+
+      expect((await find("ip/route", dst))?.["pref-src"] ?? "").toBe("");
+      const after = computeRestorePlan("ip/route", snapshot, await client.get("ip/route"));
+      expect(after.toUpdate).toEqual([]);
+    } finally {
+      await client.remove("ip/route", id);
+    }
+  });
+
   // Leaves first, so nothing still references the record being removed.
   it.each([...FIXTURES].reverse())("%s: a removed record is re-created", async (path, data) => {
     const snapshot = await client.get<RouterOSRecord>(path);
@@ -99,7 +129,11 @@ describe("restore writes back only what RouterOS accepts", () => {
 
   it.each(SINGLETONS)("%s: a singleton is written back whole", async (path) => {
     const current = await client.get<RouterOSRecord>(path);
-    const plan = computeRestorePlan(path, current, [{ ...current[0]!, "zz-itest-marker": "x" }]);
+    // Any differing value makes the plan write the snapshot record back whole.
+    const [field] = Object.keys(current[0]!);
+    const plan = computeRestorePlan(path, current, [
+      { ...current[0]!, [field!]: "zz-itest-changed" },
+    ]);
     expect(plan.toSet).toBeDefined();
     await applyRestorePlan(plan, client);
   });

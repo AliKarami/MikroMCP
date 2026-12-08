@@ -337,7 +337,10 @@ function changedFields(
 ): string {
   return Object.entries(restored)
     .filter(([k, v]) => !sameValue(current?.[k], v))
-    .map(([k, v]) => `${k} ${current?.[k] === undefined ? "(unset)" : String(current[k])} → ${v}`)
+    .map(
+      ([k, v]) =>
+        `${k} ${current?.[k] === undefined ? "(unset)" : String(current[k])} → ${v === "" ? "(unset)" : v}`,
+    )
     .join(", ");
 }
 
