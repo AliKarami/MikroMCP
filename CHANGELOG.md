@@ -15,6 +15,7 @@ Each release section covers changes **since the previous release only**.
 
 ### Fixed
 - `get_system_status` reports every health sensor. RouterOS 7 lists `/system/health` as one row per sensor, and only the first was kept, so CPU temperature and supply voltage were missing on routers such as the RB5009, where the first row is PoE consumption. The text summary now prints one line per sensor, such as `cpu-temperature: 31 C`, and `No sensors reported` on a router without any (a CHR) ([#173](https://github.com/AliKarami/MikroMCP/issues/173)).
+- `fetch_url` puts the response body in the text result, not only in `structuredContent`. Clients that give the model only the text (Claude Desktop, Claude Code) saw just `status=200 body_length=618` and never the body. `body_length` now reports the real size of a body over 64 KB instead of the truncated length plus the marker, and the structured result gains `bodyLength` and `truncated` ([#175](https://github.com/AliKarami/MikroMCP/issues/175)).
 
 ## [1.19.0] - 2026-12-04
 

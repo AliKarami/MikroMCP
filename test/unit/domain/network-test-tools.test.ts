@@ -258,6 +258,33 @@ describe("networkTestTools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect((sc.body as string).length).toBeLessThanOrEqual(65537 + 15);
       expect(sc.body as string).toContain("[TRUNCATED]");
+      expect(sc.bodyLength).toBe(70000);
+      expect(sc.truncated).toBe(true);
+      expect(result.content).toContain("body_length=70000 (truncated to 65536)");
+    });
+
+    // Some clients hand the model only the text content, so the body must be there too.
+    it("puts the response body in the text content", async () => {
+      const body = '{"status":"ok","uptime":42}';
+      const ctx = makeContext([{ ".section": "1", status: "finished", code: "200", data: body }]);
+      const result = await fetchUrlTool.handler(
+        { routerId: "test-router", url: "http://example.com/status" },
+        ctx,
+      );
+      expect(result.content).toContain("status=200 body_length=27");
+      expect(result.content).toContain(`\n\n${body}`);
+      const sc = result.structuredContent as Record<string, unknown>;
+      expect(sc.bodyLength).toBe(27);
+      expect(sc.truncated).toBe(false);
+    });
+
+    it("says the body is empty rather than leaving the text blank", async () => {
+      const ctx = makeContext([{ ".section": "1", status: "finished", code: "204" }]);
+      const result = await fetchUrlTool.handler(
+        { routerId: "test-router", url: "http://example.com" },
+        ctx,
+      );
+      expect(result.content).toContain("(empty body)");
     });
   });
 

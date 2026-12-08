@@ -155,17 +155,23 @@ const fetchUrlTool: ToolDefinition = {
         };
       }
 
-      let responseBody = finished?.data ?? "";
-      if (responseBody.length > BODY_CAP) {
-        responseBody = responseBody.slice(0, BODY_CAP) + "[TRUNCATED]";
-      }
+      const fullBody = finished?.data ?? "";
+      const truncated = fullBody.length > BODY_CAP;
+      const responseBody = truncated ? fullBody.slice(0, BODY_CAP) + "[TRUNCATED]" : fullBody;
+      const lengthNote = truncated
+        ? `body_length=${fullBody.length} (truncated to ${BODY_CAP})`
+        : `body_length=${fullBody.length}`;
+      // Some clients (Claude Desktop, Claude Code) give the model only the text content,
+      // so the body has to be there and not only in structuredContent.
       return {
-        content: `Fetched ${parsed.url}: status=${statusCode} body_length=${responseBody.length}`,
+        content: `Fetched ${parsed.url}: status=${statusCode} ${lengthNote}\n\n${responseBody || "(empty body)"}`,
         structuredContent: {
           routerId: context.routerId,
           url: parsed.url,
           statusCode,
           body: responseBody,
+          bodyLength: fullBody.length,
+          truncated,
         },
       };
     } catch (err) {
