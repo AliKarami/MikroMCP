@@ -93,7 +93,7 @@ const manageOvpnClientTool: ToolDefinition = {
   name: "manage_ovpn_client",
   title: "Manage OpenVPN Client",
   description:
-    "Add, update, or remove an OpenVPN client interface. Idempotent by name (already_exists on matching name+connectTo; CONFLICT on differing connectTo; no_change when an update differs in nothing). Password is always written when provided since RouterOS does not return it on GET.",
+    "Add, update, or remove an OpenVPN client interface. Idempotent by name (already_exists on matching name+connectTo; CONFLICT on differing connectTo; no_change when an update differs in nothing). Password is always written when provided and is never compared or returned.",
   inputSchema: manageOvpnClientInputSchema,
   annotations: {
     readOnlyHint: false,
@@ -247,7 +247,8 @@ const manageOvpnClientTool: ToolDefinition = {
           diff.push({ property: "user", before: existing.user ?? null, after: parsed.user });
         }
 
-        // RouterOS does not expose password in GET — always write it when provided
+        // Always write a given password rather than compare it with the stored one: a
+        // no_change answer would confirm a guessed password.
         if (parsed.password !== undefined) {
           updates.password = parsed.password;
         }

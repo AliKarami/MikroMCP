@@ -8,6 +8,7 @@ import type { SshClient } from "../../../src/adapter/ssh-client.js";
 import type { FtpClient } from "../../../src/adapter/ftp-client.js";
 import { ErrorCategory } from "../../../src/domain/errors/error-types.js";
 import { fromWire } from "../helpers/wire.js";
+import { formatToolResult } from "../../../src/mcp/response-formatter.js";
 
 function makeRouterConfig(): RouterConfig {
   return {
@@ -228,7 +229,7 @@ describe("wireguardTools", () => {
           },
         ]),
       );
-      const result = await listWgTool.handler({ routerId: "test-router" }, ctx);
+      const result = formatToolResult(await listWgTool.handler({ routerId: "test-router" }, ctx));
       const [iface] = result.structuredContent?.interfaces as Record<string, unknown>[];
       expect(iface["private-key"]).toBe("<redacted>");
       expect(iface["public-key"]).toBe("cHVibGljLWtleS1tYXRlcmlhbC0wMTIzNDU2Nzg5YWI=");
@@ -264,7 +265,9 @@ describe("wireguardTools", () => {
           },
         ]),
       );
-      const result = await listPeersTool.handler({ routerId: "test-router" }, ctx);
+      const result = formatToolResult(
+        await listPeersTool.handler({ routerId: "test-router" }, ctx),
+      );
       const [peer] = result.structuredContent?.peers as Record<string, unknown>[];
       expect(peer["private-key"]).toBe("<redacted>");
       expect(peer["preshared-key"]).toBe("<redacted>");
@@ -275,7 +278,9 @@ describe("wireguardTools", () => {
 
     it("leaves an empty preshared key unredacted so the model can tell none is set", async () => {
       const ctx = makeContext(fromWire([{ ".id": "*1", interface: "wg0", "preshared-key": "" }]));
-      const result = await listPeersTool.handler({ routerId: "test-router" }, ctx);
+      const result = formatToolResult(
+        await listPeersTool.handler({ routerId: "test-router" }, ctx),
+      );
       const [peer] = result.structuredContent?.peers as Record<string, unknown>[];
       expect(peer["preshared-key"]).toBe("");
     });
@@ -587,9 +592,11 @@ describe("wireguardTools", () => {
           },
         ]),
       );
-      const result = await managePeerTool.handler(
-        { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
-        ctx,
+      const result = formatToolResult(
+        await managePeerTool.handler(
+          { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
+          ctx,
+        ),
       );
       const peer = result.structuredContent?.peer as Record<string, unknown>;
       expect(peer["preshared-key"]).toBe("<redacted>");
@@ -603,9 +610,11 @@ describe("wireguardTools", () => {
         "public-key": testPublicKey,
         "private-key": "cGVlci1wcml2YXRlLWtleS0wMTIzNDU2Nzg5YWJjZGU=",
       });
-      const result = await managePeerTool.handler(
-        { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
-        ctx,
+      const result = formatToolResult(
+        await managePeerTool.handler(
+          { routerId: "test-router", action: "add", interface: "wg0", publicKey: testPublicKey },
+          ctx,
+        ),
       );
       const peer = result.structuredContent?.peer as Record<string, unknown>;
       expect(peer["private-key"]).toBe("<redacted>");

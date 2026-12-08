@@ -27,6 +27,11 @@ describe("paginate", () => {
 });
 
 describe("compactFields", () => {
+  it("never prints the value of a secret field", () => {
+    const rec = { name: "pp1", password: "PPPOE-SECRET" };
+    expect(compactFields(rec, ["name", "password"])).toBe("name=pp1 password=<redacted>");
+  });
+
   it("renders curated fields as key=value, in the given order", () => {
     const rec = { chain: "forward", action: "drop", protocol: "tcp" };
     expect(compactFields(rec, ["chain", "action", "protocol"])).toBe(

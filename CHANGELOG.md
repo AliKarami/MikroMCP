@@ -19,6 +19,7 @@ Each release section covers changes **since the previous release only**.
 
 ### Security
 - `list_wireguard_interfaces`, `list_wireguard_peers` and `manage_wireguard_peer` no longer return WireGuard key material. RouterOS sends `private-key` (interfaces, and peers since 7.15) and `preshared-key` (peers) in plain text, and these tools passed the records through, so the keys reached the MCP client in the structured result. The fields are kept with the value `<redacted>`; an empty value is left as is, so a peer without a preshared key still shows none is set.
+- No tool result or error carries a secret any more. RouterOS returns several secrets in plain text over REST, among them the PPPoE and OpenVPN client `password` (confirmed on 7.23.2) and the IPsec peer `ppk-secret`, and tools such as `list_pppoe_clients`, `list_ovpn_clients` and `manage_pppoe_client` passed those records through. Every response is now redacted on its way to the client: any field named like a password, passphrase, private or preshared key, secret or community reads `<redacted>`, in records, dry-run diffs and error details alike. Empty values and `${NAME}` secret references stay visible ([#178](https://github.com/AliKarami/MikroMCP/issues/178)).
 
 ---
 

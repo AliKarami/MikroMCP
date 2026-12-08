@@ -1,3 +1,5 @@
+import { isSecretField, REDACTED } from "../../observability/result-redaction.js";
+
 export interface Page<T> {
   items: T[];
   total: number;
@@ -24,7 +26,7 @@ export function compactFields(record: Record<string, unknown>, fields: string[])
   for (const field of fields) {
     const value = record[field];
     if (value === undefined || value === null || value === "") continue;
-    const str = String(value);
+    const str = isSecretField(field) ? REDACTED : String(value);
     parts.push(str.includes(" ") ? `${field}="${str}"` : `${field}=${str}`);
   }
   return parts.join(" ");

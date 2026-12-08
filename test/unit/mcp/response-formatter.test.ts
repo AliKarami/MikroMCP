@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatError } from "../../../src/mcp/response-formatter.js";
+import { formatError, formatToolResult } from "../../../src/mcp/response-formatter.js";
 import { MikroMCPError, ErrorCategory } from "../../../src/domain/errors/error-types.js";
 import { checkFleetConfirmation } from "../../../src/middleware/fleet-confirmation.js";
 
@@ -105,5 +105,35 @@ describe("formatError", () => {
     const response = formatError(error);
     expect(response.isError).toBe(true);
     expect(response.structuredContent).toEqual(error.toJSON());
+  });
+});
+
+describe("secret redaction", () => {
+  it("redacts secrets in a tool result's structuredContent", () => {
+    const response = formatToolResult({
+      content: "Created PPPoE client.",
+      structuredContent: { action: "created", client: { name: "pp1", password: "PPPOE-SECRET" } },
+    });
+    expect(JSON.stringify(response)).not.toContain("PPPOE-SECRET");
+    expect((response.structuredContent?.client as Record<string, unknown>).password).toBe(
+      "<redacted>",
+    );
+  });
+
+  it("redacts secrets in error details, in the text and in structuredContent", () => {
+    const error = new MikroMCPError({
+      category: ErrorCategory.CONFLICT,
+      code: "PPPOE_CONFLICT",
+      message: "Exists with different config",
+      details: { existing: { name: "pp1", password: "PPPOE-SECRET" } },
+      recoverability: { retryable: false },
+    });
+    expect(JSON.stringify(formatError(error))).not.toContain("PPPOE-SECRET");
+  });
+
+  it("keeps the confirmation token readable after redaction", () => {
+    const error = issuedFleetError();
+    const token = (error.details as Record<string, unknown>).confirmationToken as string;
+    expect(textOf(error)).toContain(token);
   });
 });
