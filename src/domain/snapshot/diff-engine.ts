@@ -52,10 +52,10 @@ export const RUNTIME_FIELDS: ReadonlySet<string> = new Set([
  * Fields RouterOS reports on one path but rejects in a create or a set there
  * ("unknown parameter"), which made every rollback on that path fail. Per path,
  * because several are real settings elsewhere: `public-key` identifies a WireGuard
- * peer, `mac-address` is a DHCP lease's, `mtu` a bridge's. Probed on RouterOS
- * 7.23.2 by writing each record back whole (test/integration/restore-paths.test.ts);
- * the fields RouterOS reports only in some states (a bound DHCP client, an active
- * lease, a running netwatch) are its documented read-only properties.
+ * peer, `mac-address` is a DHCP lease's, `mtu` a bridge's. Each one probed on
+ * RouterOS 7.23.2 (test/integration/restore-paths.test.ts covers the round trip),
+ * including those it reports only in some states: a bound DHCP client, an active
+ * lease, a running netwatch.
  */
 export const READ_ONLY_FIELDS_BY_PATH: Readonly<Record<string, ReadonlySet<string>>> = {
   "ip/route": new Set(["static", "immediate-gw"]),
@@ -98,8 +98,8 @@ export const READ_ONLY_FIELDS_BY_PATH: Readonly<Record<string, ReadonlySet<strin
     "active-mac-address",
     "active-client-id",
     "active-server",
-    "agent-circuit-id",
-    "agent-remote-id",
+    // agent-circuit-id and agent-remote-id are not here: on a static lease they are
+    // the Option 82 values a request must match.
     "active-agent-circuit-id",
     "active-agent-remote-id",
   ]),

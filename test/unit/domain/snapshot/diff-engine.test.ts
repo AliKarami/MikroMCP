@@ -385,6 +385,24 @@ describe("computeRestorePlan per-path read-only fields", () => {
     expect(leaseCreate).not.toHaveProperty("status");
   });
 
+  // Option 82 matching on a static lease is configuration; only what the last
+  // request carried (active-agent-*) is status.
+  it("keeps a lease's Option 82 match fields and drops the observed ones", () => {
+    const lease = {
+      ".id": "*1",
+      address: "10.0.0.5",
+      "mac-address": "02:00:00:00:00:02",
+      "agent-circuit-id": "0102",
+      "agent-remote-id": "0A0B",
+      "active-agent-circuit-id": "0102",
+      "active-agent-remote-id": "0A0B",
+    };
+    const [created] = computeRestorePlan("ip/dhcp-server/lease", [lease], []).toCreate;
+    expect(created).toMatchObject({ "agent-circuit-id": "0102", "agent-remote-id": "0A0B" });
+    expect(created).not.toHaveProperty("active-agent-circuit-id");
+    expect(created).not.toHaveProperty("active-agent-remote-id");
+  });
+
   it("does not restore a scheduler's run bookkeeping, nor count it as a change", () => {
     const job = {
       ".id": "*1",

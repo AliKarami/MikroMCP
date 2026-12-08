@@ -32,7 +32,11 @@ const FIXTURES: [path: string, data: Record<string, string>][] = [
     "ip/dhcp-server",
     { name: "zz-itest-dhcp", interface: "zz-itest-br", "address-pool": "zz-itest-pool" },
   ],
-  ["ip/dhcp-server/lease", { address: "10.99.1.50", "mac-address": "02:00:00:00:00:99" }],
+  [
+    "ip/dhcp-server/lease",
+    // Option 82 match fields are settings, and must survive the round trip.
+    { address: "10.99.1.50", "mac-address": "02:00:00:00:00:99", "agent-circuit-id": "0x0102" },
+  ],
   ["ip/dns/static", { name: "zz-itest.test", address: "10.99.1.2" }],
   ["ip/ipsec/peer", { name: "zz-itest-peer", address: "192.0.2.9/32" }],
   ["ppp/profile", { name: "zz-itest-prof" }],
