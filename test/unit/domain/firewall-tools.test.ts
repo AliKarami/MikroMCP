@@ -215,6 +215,23 @@ describe("firewall tools", () => {
       const rules = sc.rules as Record<string, unknown>[];
       expect(rules[0][".id"]).toBe("*2");
     });
+
+    // A move takes the rule's .id, and some clients show the model only the text.
+    it("prints each rule's .id and address-list matches in the text", async () => {
+      const ctx = makeContext([
+        {
+          ".id": "*1A",
+          chain: "forward",
+          action: "drop",
+          "src-address-list": "blocklist",
+          "src-port": "1024-65535",
+        },
+      ]);
+      const result = await listFirewallRulesTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain(
+        ".id=*1A chain=forward action=drop src-address-list=blocklist src-port=1024-65535",
+      );
+    });
   });
 
   describe("manage_firewall_rule handler - add action", () => {
@@ -237,6 +254,14 @@ describe("firewall tools", () => {
       const callArgs = firewallCreateCall(mockCreate);
       expect(callArgs[1]).toHaveProperty("action", "drop");
       expect(callArgs[1]).toHaveProperty("chain", "forward");
+    });
+
+    it("gives the new rule's .id in the text", async () => {
+      const result = await manageFirewallRuleTool.handler(
+        { routerId: "test-router", action: "add", chain: "forward", ruleAction: "drop" },
+        makeContext([]),
+      );
+      expect(result.content).toContain("(id *1)");
     });
 
     it("returns already_exists when comment matches existing rule", async () => {

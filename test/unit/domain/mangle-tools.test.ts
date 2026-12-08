@@ -138,6 +138,31 @@ describe("mangle tools", () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect(sc.total).toBe(1);
     });
+
+    // A move takes the rule's .id, and some clients show the model only the text.
+    it("prints each rule's .id and match fields in the text", async () => {
+      const ctx = makeContext([
+        {
+          ".id": "*2B",
+          chain: "prerouting",
+          action: "mark-routing",
+          protocol: "tcp",
+          "src-address": "10.0.0.0/24",
+          "dst-port": "443",
+          "in-interface": "bridge",
+          "connection-mark": "web",
+          "new-routing-mark": "isp1",
+          passthrough: "false",
+          comment: "mark-web",
+        },
+      ]);
+      const result = await listMangleRulesTool.handler({ routerId: "test-router" }, ctx);
+      expect(result.content).toContain(
+        ".id=*2B chain=prerouting action=mark-routing protocol=tcp src-address=10.0.0.0/24 " +
+          "dst-port=443 in-interface=bridge connection-mark=web new-routing-mark=isp1 " +
+          "passthrough=false comment=mark-web",
+      );
+    });
   });
 
   describe("manage_mangle_rule handler - add", () => {
@@ -164,6 +189,21 @@ describe("mangle tools", () => {
         comment: "mark-web",
         "new-routing-mark": "isp1",
       });
+    });
+
+    it("gives the new rule's .id in the text", async () => {
+      const result = await manageMangleRuleTool.handler(
+        {
+          routerId: "test-router",
+          action: "add",
+          comment: "mark-web",
+          chain: "prerouting",
+          ruleAction: "mark-routing",
+          newRoutingMark: "isp1",
+        },
+        makeContext([]),
+      );
+      expect(result.content).toContain("(id *1)");
     });
 
     it("returns already_exists when comment matches with same config", async () => {

@@ -239,11 +239,15 @@ const listFirewallRulesTool: ToolDefinition = {
           parsed.offset,
           (r) =>
             compactFields(r, [
+              ".id",
               "chain",
               "action",
               "protocol",
               "src-address",
+              "src-address-list",
+              "src-port",
               "dst-address",
+              "dst-address-list",
               "dst-port",
               "in-interface",
               "out-interface",
@@ -767,7 +771,7 @@ const manageFirewallRuleTool: ToolDefinition = {
         );
 
         return {
-          content: `Added firewall ${label} rule in chain "${chain}" with action "${ruleAction}".${note}`,
+          content: `Added firewall ${label} rule in chain "${chain}" with action "${ruleAction}" (id ${String(created[".id"])}).${note}`,
           structuredContent: { action: "created", rule: created, ...extra },
         };
       }

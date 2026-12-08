@@ -258,11 +258,29 @@ const listMangleRulesTool: ToolDefinition = {
           0,
           (r) =>
             compactFields(r, [
+              ".id",
               "chain",
               "action",
+              "protocol",
+              "src-address",
+              "src-address-list",
+              "src-port",
+              "dst-address",
+              "dst-address-list",
+              "dst-port",
+              "in-interface",
+              "out-interface",
+              "in-interface-list",
+              "out-interface-list",
+              "connection-state",
+              "connection-mark",
+              "packet-mark",
+              "routing-mark",
               "new-packet-mark",
               "new-connection-mark",
               "new-routing-mark",
+              "new-dscp",
+              "new-mss",
               "passthrough",
               "disabled",
               "comment",
@@ -582,7 +600,7 @@ const manageMangleRuleTool: ToolDefinition = {
         log.info({ comment, id: created[".id"] }, "Mangle rule added");
 
         return {
-          content: `Added mangle rule in chain "${parsed.chain}" with comment "${comment}".`,
+          content: `Added mangle rule in chain "${parsed.chain}" with comment "${comment}" (id ${String(created[".id"])}).`,
           structuredContent: { action: "created", rule: created },
         };
       }
