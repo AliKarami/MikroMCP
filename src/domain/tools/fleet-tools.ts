@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
 import { isEffectiveDryRun, loggableParams, snapshotPathsFor } from "./tool-definition.js";
 import { routerId } from "./schema-fields.js";
-import { compactFields } from "./pagination.js";
+import { compactFields, withDryRunDiff } from "./pagination.js";
 import type { RouterOSRecord, RouterConfig } from "../../types.js";
 import { MikroMCPError, ErrorCategory } from "../errors/error-types.js";
 import { observedRouterVersion, recordRouterVersion } from "../router-observations.js";
@@ -113,7 +113,7 @@ function indent(text: string): string {
 // Some clients give the model only the text, so each router's own result goes in it.
 function routerBlock(r: BulkResult): string {
   if (r.status === "error") return `[${r.routerId}] error: ${r.error ?? "unknown error"}`;
-  const lines = [r.result?.content ?? ""];
+  const lines = [r.result ? withDryRunDiff(r.result.content, r.result.structuredContent) : ""];
   if (r.journalId) lines.push(`Journal ID: ${r.journalId} (pass to rollback_change to undo).`);
   return `[${r.routerId}] ok\n${indent(lines.join("\n"))}`;
 }

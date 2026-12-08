@@ -808,6 +808,23 @@ describe("fleet-tools", () => {
       expect(result.content).toContain("[r2] error: timeout");
     });
 
+    it("lists a dry run's diff in the router's block", async () => {
+      vi.mocked(mockReadTool.handler).mockResolvedValueOnce({
+        content: "Dry run: Would update X.",
+        structuredContent: {
+          action: "dry_run",
+          diff: [{ property: "mtu", before: "1500", after: "9000" }],
+        },
+      });
+      const result = await bulkTool.handler(
+        { toolName: "list_interfaces", routerIds: ["r1"], params: {}, concurrency: 1 },
+        makeFleetContext(),
+      );
+      expect(result.content).toContain(
+        "[r1] ok\n  Dry run: Would update X.\n  Changes:\n    mtu: 1500 → 9000",
+      );
+    });
+
     it("emits audit events for the fan-out and per router", async () => {
       vi.mocked(auditLog).mockClear();
       vi.mocked(mockReadTool.handler).mockResolvedValue({ content: "ok", structuredContent: {} });

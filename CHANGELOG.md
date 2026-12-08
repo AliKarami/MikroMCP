@@ -23,6 +23,8 @@ Each release section covers changes **since the previous release only**.
 - `get_snmp_settings`, `get_ntp_settings` and `get_ovpn_server` print every setting in the text, one per line; before, they printed only `enabled` (and, for the OpenVPN server, the port and protocol). `get_upgrade_status` adds the update channel and the RouterBOARD firmware versions, with whether a firmware upgrade is available. `check_router_health` adds the version, uptime, CPU load and memory its description promised ([#178](https://github.com/AliKarami/MikroMCP/issues/178)).
 - `get_upgrade_status` no longer fails on a CHR or other x86 install. Those have no `/system/routerboard`, RouterOS answered 400, and the whole call failed; it now reports the package status without RouterBOARD details.
 - `get_system_status` lists the sections that failed to load (such as `routerboard` on a CHR) in the text, where before it printed an empty header. It also prints a CPU load of `0%`, which it used to drop.
+- Every write tool's dry run lists its changes in the text, one `property: before → after` line under `Changes:`, wherever the tool returns a diff. Before, about 95 dry runs (PPPoE, OpenVPN, NTP, DNS, bridge, scheduler, scripts, firewall, and more) gave the diff only in `structuredContent`, so a client that shows the model only the text could not show the user what would change. This is done once, for single calls, `plan_changes` step previews and `bulk_execute` router results, so a new tool gets it too ([#178](https://github.com/AliKarami/MikroMCP/issues/178)).
+- `plan_changes` names a step that would fail once; it used to print `Step 1 (tool): Step 1 (tool): would fail — …`.
 
 ## [1.19.0] - 2026-12-04
 

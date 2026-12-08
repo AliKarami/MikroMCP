@@ -11,6 +11,7 @@ import { withRetry } from "../adapter/retry-engine.js";
 import { isWithinMaintenanceWindow } from "../config/maintenance-window.js";
 import { buildRouterToolContext } from "./tool-context.js";
 import { formatToolResult, formatError } from "./response-formatter.js";
+import { withDryRunDiff } from "../domain/tools/pagination.js";
 import type { McpToolResponse } from "./response-formatter.js";
 import { MikroMCPError, ErrorCategory } from "../domain/errors/error-types.js";
 import { enrichError } from "../domain/errors/error-enricher.js";
@@ -334,6 +335,7 @@ export async function executeToolCall(
           result.structuredContent = { ...result.structuredContent, applied: !dryRun };
         }
         if (dryRun) {
+          result.content = withDryRunDiff(result.content, result.structuredContent);
           result.content = `NOT APPLIED — dry run only. Pass dryRun: false to write this change.\n${result.content}`;
         }
       }

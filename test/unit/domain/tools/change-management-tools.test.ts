@@ -66,6 +66,42 @@ function makeContext(records = [ROUTE_RECORD]): ToolContext {
 }
 
 describe("plan_changes", () => {
+  it("lists each step's dry-run diff in the text", async () => {
+    const tool: ToolDefinition = {
+      ...makeManageRoute(""),
+      handler: vi.fn().mockResolvedValue({
+        content: "Dry run: Would update route.",
+        structuredContent: {
+          action: "dry_run",
+          diff: [{ property: "distance", before: "1", after: "5" }],
+        },
+      }),
+    };
+    const planTool = createChangeManagementTools([tool]).find((t) => t.name === "plan_changes")!;
+    const result = await planTool.handler(
+      { routerId: "edge-01", steps: [{ tool: "manage_route", params: { action: "update" } }] },
+      makeContext(),
+    );
+    expect(result.content).toContain(
+      "  Step 1 (manage_route): Dry run: Would update route.\n    Changes:\n      distance: 1 → 5",
+    );
+  });
+
+  it("names a step that would fail once", async () => {
+    const tool: ToolDefinition = {
+      ...makeManageRoute(""),
+      handler: vi.fn().mockRejectedValue(new Error("servers: Expected string")),
+    };
+    const planTool = createChangeManagementTools([tool]).find((t) => t.name === "plan_changes")!;
+    const result = await planTool.handler(
+      { routerId: "edge-01", steps: [{ tool: "manage_route", params: {} }] },
+      makeContext(),
+    );
+    expect(result.content).toContain(
+      "  Step 1 (manage_route): would fail — servers: Expected string\n",
+    );
+  });
+
   it("is registered correctly", () => {
     const tools = createChangeManagementTools([makeManageRoute("dry-run ok")]);
     const tool = tools.find((t) => t.name === "plan_changes");

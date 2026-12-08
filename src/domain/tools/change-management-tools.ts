@@ -19,7 +19,7 @@ import { combineFingerprints, fingerprintCall } from "../snapshot/state-fingerpr
 import { readJournalEntries, recordAttempt, recordOutcome } from "../snapshot/write-journal.js";
 import type { RouterOSRecord, RestorePlan } from "../../types.js";
 import { sameValue } from "../../adapter/response-parser.js";
-import { compactFields } from "./pagination.js";
+import { compactFields, withDryRunDiff } from "./pagination.js";
 import type { SwosClient } from "../../adapter/swos-client.js";
 import { parseWireBlob, presentableBlob } from "../../adapter/swos-protocol.js";
 import { unionVlanBlob } from "../swos/switch-config.js";
@@ -569,7 +569,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
         } catch (err) {
           const error = err instanceof MikroMCPError ? err : enrichError(err, { tool: step.tool });
           dryRunResult = {
-            content: `Step ${i + 1} (${step.tool}): would fail — ${error.message}`,
+            content: `would fail — ${error.message}`,
             structuredContent: { action: "would_fail", error: error.code },
             isError: true,
           };
@@ -580,7 +580,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           tool: step.tool,
           params: step.params,
           currentState,
-          dryRunResult: dryRunResult.content,
+          dryRunResult: withDryRunDiff(dryRunResult.content, dryRunResult.structuredContent),
           structuredDryRun: dryRunResult.structuredContent,
           ...(states ? { stateFingerprint: states[i] } : {}),
         });
@@ -597,7 +597,10 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
         content:
           `Plan for ${parsed.steps.length} step(s) on ${parsed.routerId}:\n` +
           stepResults
-            .map((s) => `  Step ${s.stepIndex + 1} (${s.tool}): ${s.dryRunResult}`)
+            .map(
+              (s) =>
+                `  Step ${s.stepIndex + 1} (${s.tool}): ${s.dryRunResult.split("\n").join("\n    ")}`,
+            )
             .join("\n") +
           fingerprintNote,
         structuredContent: {

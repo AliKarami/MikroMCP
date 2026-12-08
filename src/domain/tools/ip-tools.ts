@@ -309,7 +309,7 @@ const manageIpAddressTool: ToolDefinition = {
         // Dry run for update
         if (parsed.dryRun) {
           return {
-            content: `Dry run: Would update IP address ${parsed.address} on ${parsed.interface}: ${diff.map((d) => `${d.property}: ${d.before} -> ${d.after}`).join(", ")}.`,
+            content: `Dry run: Would update IP address ${parsed.address} on ${parsed.interface}.`,
             structuredContent: { action: "dry_run", diff },
           };
         }
