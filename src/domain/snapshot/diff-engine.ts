@@ -31,17 +31,129 @@ export const RUNTIME_FIELDS: ReadonlySet<string> = new Set([
   "rx-packet",
   "tx-packet",
   "uptime",
-  // Route state RouterOS reports on /ip/route (and `inactive` on the OpenVPN server)
-  // but rejects on create or set: "unknown parameter inactive" (RouterOS 7.23.2).
+  // Status RouterOS reports on several menus and accepts in a create or set on none.
   "inactive",
-  "static",
-  "immediate-gw",
+  "actual-mtu",
+  "actual-interface",
+  "loop-protect-status",
+  "hw-offloaded",
+  "slave",
+  "run-count",
+  "next-run",
+  "last-started",
   // Read-only fields on set-menu singletons. Harmless in a normal diff, but a
   // singleton is restored by writing the whole record back through /set, and
   // RouterOS rejects the request outright if it carries a read-only parameter.
   "cache-used",
   "dynamic-servers",
 ]);
+
+/**
+ * Fields RouterOS reports on one path but rejects in a create or a set there
+ * ("unknown parameter"), which made every rollback on that path fail. Per path,
+ * because several are real settings elsewhere: `public-key` identifies a WireGuard
+ * peer, `mac-address` is a DHCP lease's, `mtu` a bridge's. Probed on RouterOS
+ * 7.23.2 by writing each record back whole (test/integration/restore-paths.test.ts);
+ * the fields RouterOS reports only in some states (a bound DHCP client, an active
+ * lease, a running netwatch) are its documented read-only properties.
+ */
+export const READ_ONLY_FIELDS_BY_PATH: Readonly<Record<string, ReadonlySet<string>>> = {
+  "ip/route": new Set(["static", "immediate-gw"]),
+  "ipv6/route": new Set(["static", "immediate-gw"]),
+  "interface/bridge": new Set(["l2mtu", "mac-address", "managed"]),
+  "interface/bridge/port": new Set(["managed", "status"]),
+  "interface/bridge/vlan": new Set(["current-tagged", "current-untagged", "managed"]),
+  "interface/vlan": new Set(["l2mtu", "mac-address"]),
+  "interface/eoip": new Set(["l2mtu"]),
+  "interface/vrrp": new Set(["mac-address", "mtu"]),
+  "interface/wireguard": new Set(["public-key"]),
+  "interface/wireguard/peers": new Set([
+    "rx",
+    "tx",
+    "last-handshake",
+    "current-endpoint-address",
+    "current-endpoint-port",
+  ]),
+  "ip/address": new Set(["vrf"]),
+  "ipv6/address": new Set(["vrf", "deprecated", "global"]),
+  "ip/dhcp-client": new Set([
+    "status",
+    "address",
+    "gateway",
+    "dhcp-server",
+    "primary-dns",
+    "secondary-dns",
+    "primary-ntp",
+    "secondary-ntp",
+    "expires-after",
+  ]),
+  "ip/dhcp-server/lease": new Set([
+    "status",
+    "blocked",
+    "radius",
+    "last-seen",
+    "expires-after",
+    "host-name",
+    "active-address",
+    "active-mac-address",
+    "active-client-id",
+    "active-server",
+    "agent-circuit-id",
+    "agent-remote-id",
+    "active-agent-circuit-id",
+    "active-agent-remote-id",
+  ]),
+  "ip/pool": new Set(["available", "total", "used"]),
+  "ip/ipsec/peer": new Set(["responder"]),
+  "ip/ipsec/policy": new Set(["ph2-count", "ph2-state"]),
+  "ppp/profile": new Set(["default"]),
+  "queue/simple": new Set([
+    "rate",
+    "packet-rate",
+    "dropped",
+    "queued-bytes",
+    "queued-packets",
+    "total-rate",
+    "total-packet-rate",
+    "total-dropped",
+    "total-bytes",
+    "total-packets",
+    "total-queued-bytes",
+    "total-queued-packets",
+  ]),
+  "system/logging": new Set(["default", "managed"]),
+  "system/logging/action": new Set(["default", "managed"]),
+  // A job runs as the user who created it; RouterOS does not take an owner.
+  "system/scheduler": new Set(["owner"]),
+  "tool/netwatch": new Set([
+    "status",
+    "since",
+    "done-tests",
+    "failed-tests",
+    "loss-count",
+    "loss-percent",
+    "response-count",
+    "rtt-avg",
+    "rtt-min",
+    "rtt-max",
+    "rtt-jitter",
+    "rtt-stdev",
+    "http-status-code",
+    "http-resp-time",
+    "tcp-connect-time",
+  ]),
+  "system/clock": new Set(["gmt-offset", "dst-active"]),
+  "system/ntp/client": new Set([
+    "status",
+    "freq-drift",
+    "synced-server",
+    "synced-stratum",
+    "system-offset",
+  ]),
+  snmp: new Set(["engine-id"]),
+};
+
+const NO_FIELDS: ReadonlySet<string> = new Set();
 
 /** Paths where record ORDER is semantically significant and cannot be restored via create/update. */
 export const ORDER_SENSITIVE_PATHS: ReadonlySet<string> = new Set([
@@ -57,16 +169,17 @@ export const ORDER_SENSITIVE_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Drop dynamic (router-generated) records and strip runtime fields so the diff
- * compares only restorable configuration.
+ * Drop dynamic (router-generated) records and strip runtime and the path's
+ * read-only fields so the diff compares only restorable configuration.
  */
-export function normalizeForDiff(records: RouterOSRecord[]): RouterOSRecord[] {
+export function normalizeForDiff(path: string, records: RouterOSRecord[]): RouterOSRecord[] {
+  const readOnly = READ_ONLY_FIELDS_BY_PATH[path] ?? NO_FIELDS;
   const out: RouterOSRecord[] = [];
   for (const r of records) {
     if (isTrue(r.dynamic)) continue;
     const clean: Record<string, RouterOSValue> = {};
     for (const [k, v] of Object.entries(r)) {
-      if (!RUNTIME_FIELDS.has(k)) clean[k] = v;
+      if (!RUNTIME_FIELDS.has(k) && !readOnly.has(k)) clean[k] = v;
     }
     out.push(clean as RouterOSRecord);
   }
@@ -94,6 +207,16 @@ export const SEMANTIC_KEYS: Record<string, readonly string[]> = {
   "interface/wireguard/peers": ["public-key"],
   "interface/bridge": ["name"],
   "interface/bridge/port": ["bridge", "interface"],
+  // Without a key an edited record is restored by remove and create, which gives it
+  // a new .id and leaves whatever referenced it (addresses, ports, rules) detached.
+  "interface/bridge/vlan": ["bridge", "vlan-ids"],
+  "interface/vlan": ["name"],
+  "interface/eoip": ["name"],
+  "interface/wireguard": ["name"],
+  "ip/dhcp-client": ["interface"],
+  "ppp/profile": ["name"],
+  "system/logging/action": ["name"],
+  "user/group": ["name"],
   "system/scheduler": ["name"],
   "system/script": ["name"],
   "system/package": ["name"],
@@ -158,8 +281,8 @@ export function computeRestorePlan(
   beforeRaw: RouterOSRecord[],
   currentRaw: RouterOSRecord[],
 ): RestorePlan {
-  const before = normalizeForDiff(beforeRaw);
-  const current = normalizeForDiff(currentRaw);
+  const before = normalizeForDiff(path, beforeRaw);
+  const current = normalizeForDiff(path, currentRaw);
 
   const warnings: string[] = [];
   if (ORDER_SENSITIVE_PATHS.has(path)) {

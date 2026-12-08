@@ -60,7 +60,7 @@ export async function takeSnapshot(
 
   // Store the normalized form (dynamic records dropped, runtime fields stripped)
   // so the snapshot contains only restorable configuration.
-  const records = normalizeForDiff(await client.get<RouterOSRecord>(path, {}));
+  const records = normalizeForDiff(path, await client.get<RouterOSRecord>(path, {}));
   return persist({ id, routerId, path, ts, records }, snapshotDir);
 }
 

@@ -350,6 +350,88 @@ describe("computeRestorePlan read-only route fields", () => {
   });
 });
 
+// RouterOS reports these fields but rejects them in a create or a set ("unknown
+// parameter"), probed on RouterOS 7.23.2. Several are real settings on another path,
+// so they are dropped per path.
+describe("computeRestorePlan per-path read-only fields", () => {
+  it("drops a WireGuard interface's public-key but keeps a peer's", () => {
+    const iface = { ".id": "*1", name: "wg0", "listen-port": 13231, "public-key": "K=" };
+    const peer = { ".id": "*2", interface: "wg0", "public-key": "K=", rx: 10, tx: 20 };
+    const [ifaceCreate] = computeRestorePlan("interface/wireguard", [iface], []).toCreate;
+    const [peerCreate] = computeRestorePlan("interface/wireguard/peers", [peer], []).toCreate;
+    expect(ifaceCreate).not.toHaveProperty("public-key");
+    expect(peerCreate).toMatchObject({ "public-key": "K=" });
+    expect(peerCreate).not.toHaveProperty("rx");
+  });
+
+  it("drops a bridge's mac-address and l2mtu but keeps a DHCP lease's mac-address", () => {
+    const bridge = {
+      ".id": "*1",
+      name: "br",
+      "mac-address": "02:00:00:00:00:01",
+      l2mtu: 65535,
+      "actual-mtu": 1500,
+    };
+    const lease = {
+      ".id": "*2",
+      address: "10.0.0.5",
+      "mac-address": "02:00:00:00:00:02",
+      status: "waiting",
+    };
+    const [bridgeCreate] = computeRestorePlan("interface/bridge", [bridge], []).toCreate;
+    const [leaseCreate] = computeRestorePlan("ip/dhcp-server/lease", [lease], []).toCreate;
+    expect(Object.keys(bridgeCreate!)).toEqual([".id", "name"]);
+    expect(leaseCreate).toMatchObject({ "mac-address": "02:00:00:00:00:02" });
+    expect(leaseCreate).not.toHaveProperty("status");
+  });
+
+  it("does not restore a scheduler's run bookkeeping, nor count it as a change", () => {
+    const job = {
+      ".id": "*1",
+      name: "nightly",
+      interval: "1d",
+      "run-count": 3,
+      "next-run": "x",
+      owner: "admin",
+    };
+    const later = { ...job, "run-count": 4, "next-run": "y" };
+    expect(computeRestorePlan("system/scheduler", [job], [later]).toUpdate).toEqual([]);
+    const [created] = computeRestorePlan("system/scheduler", [job], []).toCreate;
+    expect(Object.keys(created!)).toEqual([".id", "name", "interval"]);
+  });
+
+  it("writes a singleton back without its read-only fields", () => {
+    const clock = { "time-zone-name": "UTC", "gmt-offset": "+00:00", "dst-active": false };
+    const plan = computeRestorePlan(
+      "system/clock",
+      [clock],
+      [{ ...clock, "time-zone-name": "Europe/Berlin" }],
+    );
+    expect(plan.toSet).toEqual({ "time-zone-name": "UTC" });
+  });
+});
+
+// Restoring a record by remove and create gives it a new .id, and everything that
+// referenced it (an IP address on a VLAN, a bridge port, a logging rule) is left
+// pointing at the old one. Named records are matched by name and updated in place.
+describe("computeRestorePlan updates named records in place", () => {
+  it.each([
+    ["interface/vlan", { name: "vlan10", interface: "br", "vlan-id": 10 }],
+    ["interface/wireguard", { name: "wg0", "listen-port": 13231 }],
+    ["system/logging/action", { name: "remote", target: "remote" }],
+    ["ppp/profile", { name: "vpn" }],
+    ["user/group", { name: "ops", policy: "read" }],
+    ["ip/dhcp-client", { interface: "ether1", "add-default-route": "yes" }],
+    ["interface/bridge/vlan", { bridge: "br", "vlan-ids": "10" }],
+  ])("%s", (path, fields) => {
+    const before = { ".id": "*1", ...fields, comment: "before" };
+    const plan = computeRestorePlan(path, [before], [{ ...before, comment: "after" }]);
+    expect(plan.toRemove).toEqual([]);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toUpdate).toEqual([{ currentId: "*1", data: { ...fields, comment: "before" } }]);
+  });
+});
+
 describe("applyRestorePlan", () => {
   it("calls create for toCreate records (strips .id)", async () => {
     const client = {
