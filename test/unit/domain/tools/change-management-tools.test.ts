@@ -422,6 +422,87 @@ describe("plan steps in the logs", () => {
   });
 });
 
+// Some clients give the model only the text, so the step results and journal IDs
+// (the only way to undo a step) must be in it.
+describe("apply_plan text result", () => {
+  function snapshottingContext(): ToolContext {
+    return {
+      ...makeContext(),
+      deviceClient: {
+        get: vi.fn().mockResolvedValue([ROUTE_RECORD]),
+      } as unknown as ToolContext["deviceClient"],
+    };
+  }
+
+  function stepLines(content: string): string[] {
+    return content.split("\n").filter((l) => l.startsWith("Step "));
+  }
+
+  it("lists each step's result and journal ID on success", async () => {
+    const applyTool = createChangeManagementTools([
+      makeManageRoute("Created route 10.0.0.0/8."),
+    ]).find((t) => t.name === "apply_plan")!;
+    const result = await applyTool.handler(
+      { routerId: "edge-01", steps: [{ tool: "manage_route", params: { action: "add" } }] },
+      snapshottingContext(),
+    );
+    const journalId = (result.structuredContent.steps as { journalId: string }[])[0].journalId;
+    expect(stepLines(result.content)).toEqual([
+      `Step 1 (manage_route): Created route 10.0.0.0/8. Journal ID: ${journalId}`,
+    ]);
+    expect(result.content).toContain("pass a Journal ID to rollback_change");
+  });
+
+  it("says when a step has no snapshot and so cannot be rolled back", async () => {
+    const applyTool = createChangeManagementTools([makeManageRoute("Created.")]).find(
+      (t) => t.name === "apply_plan",
+    )!;
+    const result = await applyTool.handler(
+      { routerId: "edge-01", steps: [{ tool: "manage_route", params: { action: "add" } }] },
+      makeContext(),
+    );
+    expect(stepLines(result.content)).toEqual([
+      "Step 1 (manage_route): Created. No snapshot: rollback_change cannot undo this step.",
+    ]);
+  });
+
+  it("lists the completed steps' journal IDs and the error code after a failure", async () => {
+    const tool: ToolDefinition = {
+      ...makeManageRoute(""),
+      handler: vi
+        .fn()
+        .mockResolvedValueOnce({ content: "Created.", structuredContent: { action: "created" } })
+        .mockRejectedValueOnce(
+          new MikroMCPError({
+            category: ErrorCategory.CONFLICT,
+            code: "ROUTE_CONFLICT",
+            message: "Route exists with a different gateway",
+            recoverability: { retryable: false },
+          }),
+        ),
+    };
+    const applyTool = createChangeManagementTools([tool]).find((t) => t.name === "apply_plan")!;
+    const result = await applyTool.handler(
+      {
+        routerId: "edge-01",
+        steps: [
+          { tool: "manage_route", params: { action: "add" } },
+          { tool: "manage_route", params: { action: "add" } },
+        ],
+      },
+      snapshottingContext(),
+    );
+    const journalId = (result.structuredContent.completedSteps as { journalId: string }[])[0]
+      .journalId;
+    expect(result.content).toContain(
+      "Apply failed at step 2/2 (manage_route): [ROUTE_CONFLICT] Route exists with a different gateway.",
+    );
+    expect(stepLines(result.content)).toEqual([
+      `Step 1 (manage_route): Created. Journal ID: ${journalId}`,
+    ]);
+  });
+});
+
 describe("apply_plan with an auto-revert-guarded step", () => {
   const autoRevert = { status: "disarmed", jobName: "mikromcp-autorevert-x", seconds: 60 };
   const steps = [{ tool: "manage_route", params: {} }];
@@ -533,6 +614,55 @@ describe("rollback_change", () => {
     expect(result.content).toContain("dry run");
     const structured = result.structuredContent as Record<string, unknown>;
     expect(structured.action).toBe("dry_run");
+  });
+
+  // Some clients give the model only the text, so the plan itself must be in it.
+  it("dryRun lists each create, remove and update in the text", async () => {
+    (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      `${JOURNAL_LINE_ATTEMPT}\n${JOURNAL_LINE_SUCCESS}\n`,
+    );
+    (nodeFsp.readFile as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      JSON.stringify({
+        id: "20260517-snap-1",
+        routerId: "edge-01",
+        path: "ip/route",
+        ts: "2026-05-17T10:00:00Z",
+        records: [
+          { ...ROUTE_RECORD, distance: "1" },
+          {
+            ".id": "*2",
+            "dst-address": "172.16.0.0/12",
+            gateway: "192.168.1.2",
+            "routing-table": "main",
+          },
+        ],
+      }),
+    );
+    const current = [
+      { ...ROUTE_RECORD, distance: "5" },
+      {
+        ".id": "*3",
+        "dst-address": "192.168.50.0/24",
+        gateway: "192.168.1.9",
+        "routing-table": "main",
+      },
+    ];
+    const rollbackTool = createChangeManagementTools([]).find((t) => t.name === "rollback_change")!;
+
+    const result = await rollbackTool.handler(
+      { routerId: "edge-01", journalId: "j-abc", dryRun: true },
+      makeContext(current),
+    );
+
+    expect(result.content).toContain("3 operation(s) would be applied across 1 path(s).");
+    expect(result.content).toContain(
+      [
+        "ip/route:",
+        "  create: dst-address=172.16.0.0/12 gateway=192.168.1.2 routing-table=main",
+        "  remove *3: dst-address=192.168.50.0/24 gateway=192.168.1.9 routing-table=main",
+        "  update *1: distance 5 → 1",
+      ].join("\n"),
+    );
   });
 
   it("throws NOT_FOUND for unknown journalId", async () => {

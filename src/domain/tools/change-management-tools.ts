@@ -14,10 +14,12 @@ import { enrichError } from "../errors/error-enricher.js";
 import { createLogger } from "../../observability/logger.js";
 import { takeSnapshot, loadSnapshot } from "../snapshot/snapshot-engine.js";
 import type { StoredSnapshot } from "../snapshot/snapshot-engine.js";
-import { computeRestorePlan, applyRestorePlan } from "../snapshot/diff-engine.js";
+import { computeRestorePlan, applyRestorePlan, normalizeForDiff } from "../snapshot/diff-engine.js";
 import { combineFingerprints, fingerprintCall } from "../snapshot/state-fingerprint.js";
 import { readJournalEntries, recordAttempt, recordOutcome } from "../snapshot/write-journal.js";
-import type { RouterOSRecord } from "../../types.js";
+import type { RouterOSRecord, RestorePlan } from "../../types.js";
+import { sameValue } from "../../adapter/response-parser.js";
+import { compactFields } from "./pagination.js";
 import type { SwosClient } from "../../adapter/swos-client.js";
 import { parseWireBlob, presentableBlob } from "../../adapter/swos-protocol.js";
 import { unionVlanBlob } from "../swos/switch-config.js";
@@ -322,6 +324,70 @@ export async function restoreSwosBlobs(
   };
 }
 
+function recordFields(record: Record<string, unknown>): string {
+  return compactFields(
+    record,
+    Object.keys(record).filter((k) => k !== ".id"),
+  );
+}
+
+function changedFields(
+  current: Record<string, unknown> | undefined,
+  restored: Record<string, string>,
+): string {
+  return Object.entries(restored)
+    .filter(([k, v]) => !sameValue(current?.[k], v))
+    .map(([k, v]) => `${k} ${current?.[k] === undefined ? "(unset)" : String(current[k])} → ${v}`)
+    .join(", ");
+}
+
+// Some clients give the model only the text, so the plan itself goes in it: what each
+// path would create, remove and update, and for an update which fields change.
+function describeRestorePlan(plan: RestorePlan, currentRaw: RouterOSRecord[]): string {
+  // Runtime fields (dynamic, inactive, counters) are not part of what is restored.
+  const current = normalizeForDiff(currentRaw);
+  const byId = new Map(current.map((r) => [r[".id"], r]));
+  const lines = [
+    ...plan.toCreate.map((r) => `create: ${recordFields(r)}`),
+    ...plan.toRemove.map((id) => {
+      const record = byId.get(id);
+      return record ? `remove ${id}: ${recordFields(record)}` : `remove ${id}`;
+    }),
+    ...plan.toUpdate.map(
+      (u) => `update ${u.currentId}: ${changedFields(byId.get(u.currentId), u.data)}`,
+    ),
+    ...(plan.toSet ? [`set: ${changedFields(current[0], plan.toSet)}`] : []),
+  ];
+  if (lines.length === 0) return `${plan.path}: already matches the snapshot`;
+  return [`${plan.path}:`, ...lines.map((l) => `  ${l}`)].join("\n");
+}
+
+interface AppliedStep {
+  stepIndex: number;
+  tool: string;
+  status: "success";
+  journalId: string;
+  rollbackable: boolean;
+  result: string;
+  autoRevert?: unknown;
+}
+
+const ROLLBACK_HINT = "To undo a step, pass a Journal ID to rollback_change.";
+
+// Some clients give the model only the text, and a step's journal ID is the only way
+// to undo it, so each step's result and ID go in the text.
+function stepLine(step: AppliedStep): string {
+  const undo = step.rollbackable
+    ? `Journal ID: ${step.journalId}`
+    : "No snapshot: rollback_change cannot undo this step.";
+  const revert =
+    step.autoRevert && typeof step.autoRevert === "object" && "status" in step.autoRevert
+      ? ` Auto-revert: ${String(step.autoRevert.status)}.`
+      : "";
+  const body = step.result.split("\n").join("\n  ");
+  return `Step ${step.stepIndex + 1} (${step.tool}): ${body} ${undo}${revert}`;
+}
+
 export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDefinition[] {
   const toolMap = new Map(baseTools.map((t) => [t.name, t]));
 
@@ -581,7 +647,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
       const journalPath = context.appConfig.journalPath;
       const snapshotDir = context.appConfig.snapshotDir;
 
-      const results = [];
+      const results: AppliedStep[] = [];
 
       for (const [i, step] of parsed.steps.entries()) {
         const tool = requireTool(step.tool);
@@ -608,6 +674,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           }
         }
 
+        const stepDryRun = isEffectiveDryRun(tool, stepParams);
         const stepJournalId = recordAttempt({
           journalPath,
           identityId: context.identity.id,
@@ -616,7 +683,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           routerId: context.routerId,
           params: loggableParams(tool, stepParams),
           snapshotIds,
-          dryRun: isEffectiveDryRun(tool, stepParams),
+          dryRun: stepDryRun,
         });
         const stepStartMs = Date.now();
 
@@ -637,6 +704,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
             tool: step.tool,
             status: "success",
             journalId: stepJournalId,
+            rollbackable: !stepDryRun && snapshotIds.length > 0,
             result: result.content,
             ...(result.structuredContent.autoRevert === undefined
               ? {}
@@ -654,7 +722,11 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           });
           log.error({ err: error, tool: step.tool, step: i }, "apply_plan step failed");
           return {
-            content: `Apply failed at step ${i + 1}/${parsed.steps.length} (${step.tool}): ${error.message}. ${i} step(s) completed before failure.`,
+            content: [
+              `Apply failed at step ${i + 1}/${parsed.steps.length} (${step.tool}): [${error.code}] ${error.message}. ${i} step(s) completed before failure.`,
+              ...results.map(stepLine),
+              ...(results.some((r) => r.rollbackable) ? [ROLLBACK_HINT] : []),
+            ].join("\n"),
             structuredContent: {
               status: "failed",
               failedStep: i,
@@ -673,7 +745,11 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
       }
 
       return {
-        content: `Applied ${parsed.steps.length}/${parsed.steps.length} step(s) on ${parsed.routerId} successfully.`,
+        content: [
+          `Applied ${parsed.steps.length}/${parsed.steps.length} step(s) on ${parsed.routerId} successfully.`,
+          ...results.map(stepLine),
+          ...(results.some((r) => r.rollbackable) ? [ROLLBACK_HINT] : []),
+        ].join("\n"),
         structuredContent: {
           status: "success",
           routerId: parsed.routerId,
@@ -762,12 +838,15 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
       }
 
       const restorePlans = [];
+      const planLines: string[] = [];
 
       for (const stored of snapshots) {
         const current = await context.routerClient.get<RouterOSRecord>(stored.path, {});
         const plan = computeRestorePlan(stored.path, stored.records, current);
         restorePlans.push(plan);
+        planLines.push(describeRestorePlan(plan, current));
       }
+      const planText = `\n${planLines.join("\n")}`;
 
       const totalOps = restorePlans.reduce(
         (sum, p) =>
@@ -780,7 +859,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
 
       if (parsed.dryRun) {
         return {
-          content: `Rollback dry run for journal entry "${parsed.journalId}": ${totalOps} operation(s) would be applied across ${restorePlans.length} path(s).${warningSuffix}`,
+          content: `Rollback dry run for journal entry "${parsed.journalId}": ${totalOps} operation(s) would be applied across ${restorePlans.length} path(s).${planText}${warningSuffix}`,
           structuredContent: {
             action: "dry_run",
             journalId: parsed.journalId,
@@ -795,7 +874,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
       }
 
       return {
-        content: `Rolled back journal entry "${parsed.journalId}": ${totalOps} operation(s) applied across ${restorePlans.length} path(s).${warningSuffix}`,
+        content: `Rolled back journal entry "${parsed.journalId}": ${totalOps} operation(s) applied across ${restorePlans.length} path(s).${planText}${warningSuffix}`,
         structuredContent: {
           action: "rolled_back",
           journalId: parsed.journalId,

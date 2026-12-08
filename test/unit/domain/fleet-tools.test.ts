@@ -767,6 +767,23 @@ describe("fleet-tools", () => {
       });
     });
 
+    // Some clients give the model only the text, so each router's own result must be in it.
+    it("puts each router's result text, or its error, in the text content", async () => {
+      vi.mocked(mockReadTool.handler)
+        .mockResolvedValueOnce({ content: "ether1 running\nether2 down", structuredContent: {} })
+        .mockRejectedValueOnce(new Error("timeout"));
+
+      const ctx = makeFleetContext();
+      const result = await bulkTool.handler(
+        { toolName: "list_interfaces", routerIds: ["r1", "r2"], params: {}, concurrency: 1 },
+        ctx,
+      );
+
+      expect(result.content).toContain("1 succeeded, 1 failed");
+      expect(result.content).toContain("[r1] ok\n  ether1 running\n  ether2 down");
+      expect(result.content).toContain("[r2] error: timeout");
+    });
+
     it("emits audit events for the fan-out and per router", async () => {
       vi.mocked(auditLog).mockClear();
       vi.mocked(mockReadTool.handler).mockResolvedValue({ content: "ok", structuredContent: {} });
@@ -1023,6 +1040,33 @@ describe("fleet-tools", () => {
         { taken: [], failed: ["ip/route"] },
         { taken: ["ip/route"], failed: [] },
       ]);
+    });
+
+    it("gives each written router's journal ID in the text and the result", async () => {
+      const ctx = writeFleetContext();
+      const args = { toolName: "manage_route", routerIds: ["r1"], params: {}, concurrency: 5 };
+      const result = await bulkTool.handler(
+        { ...args, confirmationToken: await fleetToken(args, ctx) },
+        ctx,
+      );
+      const [r1] = (result.structuredContent as { results: Record<string, unknown>[] }).results;
+      expect(r1.journalId).toBe("journal-1");
+      expect(result.content).toContain(
+        "[r1] ok\n  ok\n  Journal ID: journal-1 (pass to rollback_change to undo).",
+      );
+    });
+
+    it("gives no journal ID for a router whose snapshot failed: there is nothing to restore", async () => {
+      vi.mocked(takeSnapshot).mockRejectedValueOnce(new Error("unreachable"));
+      const ctx = writeFleetContext();
+      const args = { toolName: "manage_route", routerIds: ["r1"], params: {}, concurrency: 5 };
+      const result = await bulkTool.handler(
+        { ...args, confirmationToken: await fleetToken(args, ctx) },
+        ctx,
+      );
+      const [r1] = (result.structuredContent as { results: Record<string, unknown>[] }).results;
+      expect(r1.journalId).toBeUndefined();
+      expect(result.content).not.toContain("Journal ID");
     });
 
     it("records a failure outcome when the write tool throws", async () => {
