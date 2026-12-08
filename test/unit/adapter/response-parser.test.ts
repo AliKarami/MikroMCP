@@ -60,6 +60,18 @@ describe("parseRouterOSValue", () => {
     expect(parseRouterOSValue("text", "42")).toBe("42");
   });
 
+  // A leading zero means an identifier, not a number: a DHCP lease's Option 82
+  // agent-circuit-id reads "0102", and 102 written back is an odd-length hex value.
+  it("keeps digit strings with a leading zero as strings", () => {
+    expect(parseRouterOSValue("agent-circuit-id", "0102")).toBe("0102");
+    expect(parseRouterOSValue("x", "007")).toBe("007");
+    expect(parseRouterOSValue("x", "-01")).toBe("-01");
+    expect(parseRouterOSValue("x", "0")).toBe(0);
+    expect(parseRouterOSValue("x", "0.5")).toBe(0.5);
+    expect(parseRouterOSValue("x", "-0.5")).toBe(-0.5);
+    expect(parseRouterOSValue("x", "10")).toBe(10);
+  });
+
   it("keeps decimal versions and firmware as strings", () => {
     expect(parseRouterOSValue("latest-version", "7.20")).toBe("7.20");
     expect(parseRouterOSValue("current-firmware", "7.10")).toBe("7.10");

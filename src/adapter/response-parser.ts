@@ -9,6 +9,13 @@
 const NUMERIC_RE = /^-?\d+(\.\d+)?$/;
 
 /**
+ * An integer part with a leading zero ("0102", "007"). RouterOS writes no number
+ * that way, so it is an identifier, such as a DHCP lease's hex Option 82
+ * agent-circuit-id, and turning it into 102 would change it.
+ */
+const LEADING_ZERO_RE = /^-?0\d/;
+
+/**
  * RouterOS duration pattern, e.g. "1d2h3m4s", "5m30s", "2w1d".
  * These should remain as human-readable strings.
  */
@@ -60,7 +67,7 @@ export function parseRouterOSValue(key: string, value: string): unknown {
   // Numeric conversion. Integers must be safe (64-bit RouterOS counters like
   // rx-byte exceed 2^53 and would lose precision as JS numbers — keep those as
   // strings); decimals keep the finite check.
-  if (NUMERIC_RE.test(value)) {
+  if (NUMERIC_RE.test(value) && !LEADING_ZERO_RE.test(value)) {
     const isInteger = !value.includes(".");
     if (!isInteger && isVersionKey(key)) return value;
     const num = Number(value);

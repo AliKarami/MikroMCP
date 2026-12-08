@@ -345,7 +345,7 @@ function changedFields(
 // path would create, remove and update, and for an update which fields change.
 function describeRestorePlan(plan: RestorePlan, currentRaw: RouterOSRecord[]): string {
   // Runtime fields (dynamic, inactive, counters) are not part of what is restored.
-  const current = normalizeForDiff(currentRaw);
+  const current = normalizeForDiff(plan.path, currentRaw);
   const byId = new Map(current.map((r) => [r[".id"], r]));
   const lines = [
     ...plan.toCreate.map((r) => `create: ${recordFields(r)}`),
