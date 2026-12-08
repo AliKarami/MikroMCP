@@ -7,6 +7,18 @@ import { createLogger } from "../../observability/logger.js";
 
 const log = createLogger("upgrade-tools");
 
+function firmwareLine(rb: Record<string, string>): string {
+  const current = rb["current-firmware"];
+  const upgrade = rb["upgrade-firmware"];
+  const verdict =
+    current === undefined || upgrade === undefined
+      ? ""
+      : current === upgrade
+        ? " (up to date)"
+        : " (firmware upgrade available)";
+  return `RouterBOARD ${rb.model ?? "?"} firmware: current=${current ?? "?"} upgrade=${upgrade ?? "?"}${verdict}`;
+}
+
 const getUpgradeStatusInputSchema = z
   .object({
     routerId,
@@ -32,7 +44,11 @@ const getUpgradeStatusTool: ToolDefinition = {
     try {
       const [updateResults, routerboardResults] = await Promise.all([
         context.routerClient.get<RouterOSRecord>("system/package/update"),
-        context.routerClient.get<RouterOSRecord>("system/routerboard"),
+        // CHR and other x86 installs have no /system/routerboard (RouterOS answers 400).
+        context.routerClient.get<RouterOSRecord>("system/routerboard").catch((err: unknown) => {
+          log.debug({ err }, "No routerboard information");
+          return [] as RouterOSRecord[];
+        }),
       ]);
 
       const update = (updateResults[0] ?? {}) as Record<string, string>;
@@ -40,7 +56,10 @@ const getUpgradeStatusTool: ToolDefinition = {
         routerboardResults.length > 0 ? (routerboardResults[0] as Record<string, string>) : null;
 
       return {
-        content: `Upgrade status on ${parsed.routerId}: installed=${update["installed-version"] ?? "?"} latest=${update["latest-version"] ?? "?"} (${update.status ?? "unknown"})`,
+        content: [
+          `Upgrade status on ${parsed.routerId}: installed=${update["installed-version"] ?? "?"} latest=${update["latest-version"] ?? "?"} (${update.status ?? "unknown"}) channel=${update.channel ?? "?"}`,
+          ...(routerboard ? [firmwareLine(routerboard)] : []),
+        ].join("\n"),
         structuredContent: {
           routerId: parsed.routerId,
           channel: update.channel ?? null,

@@ -121,7 +121,7 @@ describe("get_system_status", () => {
       expect((result.structuredContent?.sections as Record<string, unknown>).health).toEqual({
         _error: "Failed to fetch: boom",
       });
-      expect(result.content).toBe("Health:\n  _error: Failed to fetch: boom");
+      expect(result.content).toBe("Sections that failed to load:\n  health: Failed to fetch: boom");
     });
   });
 
@@ -141,6 +141,31 @@ describe("get_system_status", () => {
       expect(sections.identity).toEqual({ name: "core-01" });
       expect(result.content).toContain("RouterOS: 7.25 (stable)");
       expect(result.content).toContain("Identity: core-01");
+    });
+
+    it("prints a CPU load of 0", async () => {
+      const context = makeContext({ "system/resource": [{ "cpu-load": "0" }] });
+      const result = await tool.handler({ routerId: "r1", sections: ["resource"] }, context);
+      expect(result.content).toContain("CPU Load: 0%");
+    });
+
+    // CHR has no /system/routerboard; the failure belongs in the text, not an empty header.
+    it("lists a section that failed to load instead of printing an empty header", async () => {
+      const context = makeContext({
+        "system/identity": [{ name: "chr-01" }],
+        "system/routerboard": new Error("no such command or directory (routerboard)"),
+      });
+      const result = await tool.handler(
+        { routerId: "r1", sections: ["identity", "routerboard"] },
+        context,
+      );
+      expect(result.content).toBe(
+        [
+          "Identity: chr-01",
+          "Sections that failed to load:",
+          "  routerboard: Failed to fetch: no such command or directory (routerboard)",
+        ].join("\n"),
+      );
     });
   });
 });

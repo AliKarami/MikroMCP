@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isTrue } from "../../adapter/response-parser.js";
-import { listContent, compactFields } from "./pagination.js";
+import { listContent, compactFields, recordLines } from "./pagination.js";
 import type { ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
 import { dryRun, limit, routerId } from "./schema-fields.js";
 import { toolError } from "./tool-definition.js";
@@ -50,7 +50,7 @@ const getSnmpSettingsTool: ToolDefinition = {
       }
       const settings = results[0] as Record<string, string>;
       return {
-        content: `SNMP settings on ${context.routerId}: enabled=${settings.enabled ?? "unknown"}`,
+        content: [`SNMP settings on ${context.routerId}:`, ...recordLines(settings)].join("\n"),
         structuredContent: {
           routerId: context.routerId,
           settings,
@@ -102,7 +102,7 @@ const getNtpSettingsTool: ToolDefinition = {
       }
       const settings = results[0] as Record<string, string>;
       return {
-        content: `NTP settings on ${context.routerId}: enabled=${settings.enabled ?? "unknown"}`,
+        content: [`NTP settings on ${context.routerId}:`, ...recordLines(settings)].join("\n"),
         structuredContent: {
           routerId: context.routerId,
           settings,

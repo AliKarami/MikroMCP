@@ -82,44 +82,57 @@ function formatHealth(health: SectionData): string[] {
   });
 }
 
-function buildTextSummary(sections: Record<string, SectionData>): string {
+function failedToLoad(data: SectionData | undefined): string | undefined {
+  return data && !Array.isArray(data) && typeof data._error === "string" ? data._error : undefined;
+}
+
+// Values can be 0 or false once parsed, so test for presence, not truthiness.
+function has(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function buildTextSummary(all: Record<string, SectionData>): string {
   const lines: string[] = [];
+  const failed = Object.entries(all).filter(([, data]) => failedToLoad(data) !== undefined);
+  const sections = Object.fromEntries(
+    Object.entries(all).filter(([, data]) => failedToLoad(data) === undefined),
+  );
 
   if (sections.resource) {
     const r = sections.resource as Record<string, string>;
     lines.push(`System Resource:`);
-    if (r["board-name"]) lines.push(`  Board: ${r["board-name"]}`);
-    if (r.version) lines.push(`  RouterOS: ${r.version}`);
-    if (r.architecture) lines.push(`  Architecture: ${r.architecture}`);
-    if (r.uptime) lines.push(`  Uptime: ${r.uptime}`);
-    if (r["cpu-load"]) lines.push(`  CPU Load: ${r["cpu-load"]}%`);
-    if (r["free-memory"] && r["total-memory"]) {
+    if (has(r["board-name"])) lines.push(`  Board: ${r["board-name"]}`);
+    if (has(r.version)) lines.push(`  RouterOS: ${r.version}`);
+    if (has(r.architecture)) lines.push(`  Architecture: ${r.architecture}`);
+    if (has(r.uptime)) lines.push(`  Uptime: ${r.uptime}`);
+    if (has(r["cpu-load"])) lines.push(`  CPU Load: ${r["cpu-load"]}%`);
+    if (has(r["free-memory"]) && has(r["total-memory"])) {
       lines.push(`  Memory: ${r["free-memory"]} free / ${r["total-memory"]} total`);
     }
-    if (r["free-hdd-space"] && r["total-hdd-space"]) {
+    if (has(r["free-hdd-space"]) && has(r["total-hdd-space"])) {
       lines.push(`  Disk: ${r["free-hdd-space"]} free / ${r["total-hdd-space"]} total`);
     }
   }
 
   if (sections.identity) {
     const id = sections.identity as Record<string, string>;
-    if (id.name) lines.push(`Identity: ${id.name}`);
+    if (has(id.name)) lines.push(`Identity: ${id.name}`);
   }
 
   if (sections.license) {
     const lic = sections.license as Record<string, string>;
     lines.push(`License:`);
-    if (lic.level) lines.push(`  Level: ${lic.level}`);
-    if (lic["software-id"]) lines.push(`  Software ID: ${lic["software-id"]}`);
+    if (has(lic.level)) lines.push(`  Level: ${lic.level}`);
+    if (has(lic["software-id"])) lines.push(`  Software ID: ${lic["software-id"]}`);
   }
 
   if (sections.routerboard) {
     const rb = sections.routerboard as Record<string, string>;
     lines.push(`RouterBOARD:`);
-    if (rb.model) lines.push(`  Model: ${rb.model}`);
-    if (rb["serial-number"]) lines.push(`  Serial: ${rb["serial-number"]}`);
-    if (rb["firmware-type"]) lines.push(`  Firmware: ${rb["firmware-type"]}`);
-    if (rb["current-firmware"]) lines.push(`  Current FW: ${rb["current-firmware"]}`);
+    if (has(rb.model)) lines.push(`  Model: ${rb.model}`);
+    if (has(rb["serial-number"])) lines.push(`  Serial: ${rb["serial-number"]}`);
+    if (has(rb["firmware-type"])) lines.push(`  Firmware: ${rb["firmware-type"]}`);
+    if (has(rb["current-firmware"])) lines.push(`  Current FW: ${rb["current-firmware"]}`);
   }
 
   if (sections.health) {
@@ -130,9 +143,14 @@ function buildTextSummary(sections: Record<string, SectionData>): string {
   if (sections.clock) {
     const c = sections.clock as Record<string, string>;
     lines.push(`Clock:`);
-    if (c.date) lines.push(`  Date: ${c.date}`);
-    if (c.time) lines.push(`  Time: ${c.time}`);
-    if (c["time-zone-name"]) lines.push(`  Timezone: ${c["time-zone-name"]}`);
+    if (has(c.date)) lines.push(`  Date: ${c.date}`);
+    if (has(c.time)) lines.push(`  Time: ${c.time}`);
+    if (has(c["time-zone-name"])) lines.push(`  Timezone: ${c["time-zone-name"]}`);
+  }
+
+  if (failed.length > 0) {
+    lines.push("Sections that failed to load:");
+    lines.push(...failed.map(([name, data]) => `  ${name}: ${failedToLoad(data)}`));
   }
 
   return lines.length > 0 ? lines.join("\n") : "No system information retrieved.";
