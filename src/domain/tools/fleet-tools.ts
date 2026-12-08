@@ -80,7 +80,24 @@ interface BulkResult {
   status: "ok" | "error";
   result?: ToolResult;
   error?: string;
+  /** Set only when rollback_change could use it: a real write with a snapshot. */
+  journalId?: string;
   durationMs: number;
+}
+
+function indent(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n");
+}
+
+// Some clients give the model only the text, so each router's own result goes in it.
+function routerBlock(r: BulkResult): string {
+  if (r.status === "error") return `[${r.routerId}] error: ${r.error ?? "unknown error"}`;
+  const lines = [r.result?.content ?? ""];
+  if (r.journalId) lines.push(`Journal ID: ${r.journalId} (pass to rollback_change to undo).`);
+  return `[${r.routerId}] ok\n${indent(lines.join("\n"))}`;
 }
 
 const listRoutersInputSchema = z
@@ -440,6 +457,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
         }
       }
 
+      const dryRun = isEffectiveDryRun(targetTool, toolParams as Record<string, unknown>);
       if (isWrite && journalPath) {
         journalId = recordAttempt({
           journalPath,
@@ -449,7 +467,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           routerId: router.id,
           params: loggedParams,
           snapshotIds,
-          dryRun: isEffectiveDryRun(targetTool, toolParams as Record<string, unknown>),
+          dryRun,
         });
       }
 
@@ -488,7 +506,15 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           context.appConfig.auditLogPath,
         );
       }
-      return { routerId: router.id, status: "ok", result, durationMs: elapsed };
+      // As for a single write: only a real write with a snapshot has something to restore.
+      const rollbackId = journalId && !dryRun && snapshotIds.length > 0 ? journalId : undefined;
+      return {
+        routerId: router.id,
+        status: "ok",
+        result,
+        ...(rollbackId ? { journalId: rollbackId } : {}),
+        durationMs: elapsed,
+      };
     } catch (err) {
       const elapsed = Date.now() - start;
       const message = err instanceof Error ? err.message : String(err);
@@ -537,7 +563,10 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
   }
 
   return {
-    content: `Executed ${input.toolName} on ${results.length} routers: ${succeeded} succeeded, ${failed} failed`,
+    content: [
+      `Executed ${input.toolName} on ${results.length} routers: ${succeeded} succeeded, ${failed} failed`,
+      ...results.map(routerBlock),
+    ].join("\n\n"),
     structuredContent: {
       toolName: input.toolName,
       totalRouters: results.length,
