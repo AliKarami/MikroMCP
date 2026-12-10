@@ -472,6 +472,13 @@ Contributed by [@f0086](https://github.com/f0086).
 - **Everything in the text.** `fetch_url` bodies, every dry run's `Changes:`, fleet and plan results with journal IDs, rule IDs, settings, script source, WireGuard and WiFi fields, diagnostics.
 - **Rollback that works.** Per-path read-only fields dropped, named records updated in place, fields set after the snapshot cleared; covered by a live-CHR round trip on every snapshotted path.
 
+## ✅ v1.21 — Passwords from the OS credential store
+
+**Goal:** Keep device passwords out of plain-text files for users who already keep them in an OS credential store ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
+
+- **`credentials.source: command`.** The server runs a `passwordCommand` (no shell, stdin closed, time-limited) and uses its output as the password: Windows DPAPI or SecretManagement, macOS Keychain, libsecret, `pass`, or any password manager CLI. Cached in memory and re-read after an authentication failure; its output never reaches an error or a log.
+- **In the device CLI.** `mikromcp device add` and `init` offer it, `device list` shows it, and `set_swos_password` points at the store.
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.
