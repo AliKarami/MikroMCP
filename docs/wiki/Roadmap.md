@@ -250,6 +250,12 @@ IPv6 addresses, neighbors, DHCPv6 clients and routes; the IPv4 and IPv6 filter, 
 
 Clients that show the model only a tool's text (Claude Desktop, Claude Code) now get `fetch_url` bodies, every dry run's changes, fleet and plan results with journal IDs, rule IDs, settings, script source and more ([#175](https://github.com/AliKarami/MikroMCP/issues/175), [#178](https://github.com/AliKarami/MikroMCP/issues/178)). `rollback_change` restores every path it snapshots: read-only fields are dropped per path, named records are updated in place, and fields set after the snapshot are cleared ([#188](https://github.com/AliKarami/MikroMCP/issues/188)).
 
+---
+
+## ✅ v1.21 — Passwords from the OS credential store
+
+`credentials.source: command` reads a device password from a command instead of `.env`, so it can stay in the Windows DPAPI or SecretManagement store, the macOS Keychain, libsecret or a password manager. `mikromcp device add` offers it, and a password rotated in the store is picked up after the next authentication failure ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.
