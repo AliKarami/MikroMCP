@@ -56,8 +56,13 @@ routers:
       # ca: "/path/to/ca.pem"      # Pin a CA certificate file
       # fingerprint: "aabbccdd..." # Pin exact server cert SHA256 fingerprint (hex, no colons)
     credentials:
-      source: "env"                # "env" | "vault"
+      source: "env"                # "env" | "command" | "vault"
       envPrefix: "ROUTER_CORE01"   # -> ROUTER_CORE01_USER, ROUTER_CORE01_PASS
+      # Or keep the password in an OS credential store: the server runs the
+      # command (no shell) and uses what it prints.
+      # source: "command"
+      # username: "mcp-api"
+      # passwordCommand: ["secret-tool", "lookup", "service", "mikromcp", "device", "core-01"]
     tags: ["datacenter", "core"]
     rosVersion: "7.14"
     # sshPort: 22                  # SSH port (default 22)

@@ -72,6 +72,7 @@ interface RouterAnswers {
  */
 function queueRouter(d: RouterAnswers) {
   mockSelect.mockResolvedValueOnce("routeros"); // device type
+  mockSelect.mockResolvedValueOnce("env"); // password storage
   mockInput
     .mockResolvedValueOnce(d.id)
     .mockResolvedValueOnce(d.host ?? "192.168.1.1")
@@ -155,7 +156,7 @@ describe("runInit — router-only flow", () => {
 
 describe("runInit — SwOS switch", () => {
   it("writes a swos entry with no tls or rosVersion", async () => {
-    mockSelect.mockResolvedValueOnce("swos");
+    mockSelect.mockResolvedValueOnce("swos").mockResolvedValueOnce("env");
     mockInput
       .mockResolvedValueOnce("switch-01")
       .mockResolvedValueOnce("10.0.0.2")

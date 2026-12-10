@@ -136,7 +136,7 @@ mikromcp device list               # id, type, address, tags, default, whether c
 mikromcp device remove core-02     # asks first; -y skips the questions
 ```
 
-`device add` asks the same questions as the wizard, offers a connection test, and checks the result against the server's own schema before it writes anything. Comments and formatting in `routers.yaml` are kept. Credentials go into `~/.mikromcp/.env` (created owner-only, `0600`) next to the ones already there. If the credential prefix you give is already used by another device, it offers to share that device's credentials instead of asking again. An ID that already exists is only replaced after you confirm.
+`device add` asks the same questions as the wizard, offers a connection test, and checks the result against the server's own schema before it writes anything. Comments and formatting in `routers.yaml` are kept. Credentials go into `~/.mikromcp/.env` (created owner-only, `0600`) next to the ones already there, or, if you answer that the password is *printed by a command*, they stay in your OS credential store or password manager and `routers.yaml` holds the command that reads it (see [Password from a command](Configuration.md#password-from-a-command-os-credential-store)). If the credential prefix you give is already used by another device, it offers to share that device's credentials instead of asking again. An ID that already exists is only replaced after you confirm.
 
 `device remove` deletes the entry and offers to remove its `_USER` / `_PASS` lines from `.env` unless another device still uses them. If the device was `MIKROMCP_DEFAULT_ROUTER`, that line is removed too.
 

@@ -30,6 +30,7 @@ import type { Identity, RouterConfig } from "../types.js";
 import type { ConnectionPool } from "../adapter/connection-pool.js";
 import type { AppConfig } from "../config/app-config.js";
 import type { IdentityRegistry } from "../config/identity-registry.js";
+import { forgetCredentials } from "../config/secrets.js";
 
 const log = createLogger("tool-executor");
 
@@ -426,6 +427,8 @@ export async function executeToolCall(
         const failedRouterId = args.routerId as string | undefined;
         if (failedRouterId) {
           pool.removeClient(failedRouterId);
+          // A rotated password in the credential store is picked up on the next call.
+          forgetCredentials(failedRouterId);
           log.info({ routerId: failedRouterId }, "Evicted pooled client after auth failure");
         }
       }

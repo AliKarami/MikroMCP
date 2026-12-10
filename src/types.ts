@@ -27,8 +27,12 @@ export interface RouterConfig {
     fingerprint?: string;
   };
   credentials: {
-    source: "env" | "vault";
+    source: "env" | "command" | "vault";
     envPrefix?: string;
+    /** `source: command`: the user name, which is not secret and lives in routers.yaml. */
+    username?: string;
+    /** `source: command`: program and arguments, run without a shell, whose stdout is the password. */
+    passwordCommand?: string[];
     vaultPath?: string;
   };
   tags: string[];

@@ -16,7 +16,7 @@ An AI assistant with raw router CLI access can issue arbitrary, irreversible com
 
 ## Credentials
 
-- Keep router credentials in `~/.mikromcp/.env` (loaded at startup), **not** in `routers.yaml` or shell history.
+- Keep router credentials in `~/.mikromcp/.env` (loaded at startup), **not** in `routers.yaml` or shell history. To keep a password out of any plain-text file, use `credentials.source: command`: the server runs a `passwordCommand` that reads it from the OS credential store (Windows DPAPI or SecretManagement, macOS Keychain, libsecret) or a password manager — see [Password from a command](Configuration.md#password-from-a-command-os-credential-store). The command runs without a shell and with stdin closed, its output never appears in an error or a log, and since it is a program the server runs, `routers.yaml` should be writable only by the account that runs the server.
 - Credentials are never logged and never included in tool responses; the audit log and write journal redact secret fields (including those nested in `apply_plan` / `bulk_execute` step arrays), and a tool whose parameter can carry a secret inside a free-form value scrubs it before the first log entry, including for calls that are refused and for calls made through `bulk_execute`, `plan_changes` and `apply_plan`. `apply_swos_config` redacts a written-out `snmp.community` in an object config; a text config that writes the community out, or does not parse, is logged as a placeholder instead of the text.
 - SwOS secrets live in two environment namespaces that cannot reach each other: `MIKROMCP_SECRET_<NAME>` holds values a switch config may reference as `${NAME}` (the SNMP community), `MIKROMCP_PASSWORD_<NAME>` holds new device passwords for `set_swos_password`. A config can reference a secret only in `snmp.community`, a config given as text must reference it (a literal is refused, because the text reaches the audit log), and the community is redacted in every SwOS tool output, `get_swos_endpoint snmp.b` and `write_swos_blob` previews included. A switch's `secrets` list in `routers.yaml` binds secrets to it: a config applied to that switch may reference only the listed names, and a switch without a list may reference none, so one switch's community cannot be pushed onto another by a wrong `${NAME}`. RouterOS routers bind secrets the same way for `create_backup`'s `passwordSecret`, which encrypts a backup without the password ever entering the conversation.
 - `upgrade_swos_firmware` is the one tool that connects out: it fetches `<board>.LATEST` and the image from `https://download.mikrotik.com/swos/` with redirects refused and a size limit, then checks the image before flashing. A host without that egress passes the image as a named `file` from `<MIKROMCP_DATA_DIR>/swos/` instead. Backups saved there hold the switch's credentials, so the folder is created `0700` and its files `0600`.
@@ -73,7 +73,7 @@ If a client should never run arbitrary RouterOS commands or script, take the too
 
 - [ ] Dedicated least-privilege RouterOS user
 - [ ] TLS verification on, or certificate fingerprint pinned
-- [ ] Credentials only in `~/.mikromcp/.env`
+- [ ] Credentials only in `~/.mikromcp/.env` or an OS credential store (`source: command`)
 - [ ] HTTP mode behind a trusted boundary, `MIKROMCP_CONFIRMATION_SECRET` set
 - [ ] HTTP mode bound to a non-loopback address: `MIKROMCP_HTTP_ALLOWED_HOSTS` set (and `MIKROMCP_HTTP_ALLOWED_IPS` where the client range is known)
 - [ ] Identities scoped with minimal `allowedRouters` / `allowedToolPatterns`

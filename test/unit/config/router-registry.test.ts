@@ -434,3 +434,84 @@ describe("switch config secrets binding", () => {
     ).toThrow(/NAME of MIKROMCP_SECRET_/);
   });
 });
+
+describe("RouterRegistry — command credential source", () => {
+  function swosWith(credentials: Record<string, unknown>): unknown {
+    return {
+      routers: {
+        sw1: { host: "10.0.0.2", port: 80, deviceType: "swos", credentials, tags: [] },
+      },
+    };
+  }
+
+  it("accepts a username and a passwordCommand", () => {
+    const [router] = RouterRegistry.validate(
+      swosWith({
+        source: "command",
+        username: "admin",
+        passwordCommand: ["secret-tool", "lookup", "mikromcp", "sw1"],
+      }),
+      "in test",
+    );
+    expect(router.credentials).toEqual({
+      source: "command",
+      username: "admin",
+      passwordCommand: ["secret-tool", "lookup", "mikromcp", "sw1"],
+    });
+  });
+
+  it("requires passwordCommand with source command", () => {
+    expect(() =>
+      RouterRegistry.validate(swosWith({ source: "command", username: "admin" }), "in test"),
+    ).toThrow(/credentials\.passwordCommand.*required/);
+  });
+
+  it("requires username with source command", () => {
+    expect(() =>
+      RouterRegistry.validate(
+        swosWith({ source: "command", passwordCommand: ["helper"] }),
+        "in test",
+      ),
+    ).toThrow(/credentials\.username.*required/);
+  });
+
+  it("refuses an empty passwordCommand or an empty program name", () => {
+    for (const passwordCommand of [[], [""]]) {
+      expect(() =>
+        RouterRegistry.validate(
+          swosWith({ source: "command", username: "admin", passwordCommand }),
+          "in test",
+        ),
+      ).toThrow(/passwordCommand/);
+    }
+  });
+
+  it("refuses passwordCommand or username with source env, where they would be ignored", () => {
+    expect(() =>
+      RouterRegistry.validate(
+        swosWith({ source: "env", envPrefix: "SW1", passwordCommand: ["helper"] }),
+        "in test",
+      ),
+    ).toThrow(/passwordCommand.*source command/);
+    expect(() =>
+      RouterRegistry.validate(
+        swosWith({ source: "env", envPrefix: "SW1", username: "admin" }),
+        "in test",
+      ),
+    ).toThrow(/username.*source command/);
+  });
+
+  it("refuses envPrefix with source command, where it would be ignored", () => {
+    expect(() =>
+      RouterRegistry.validate(
+        swosWith({
+          source: "command",
+          username: "admin",
+          passwordCommand: ["helper"],
+          envPrefix: "SW1",
+        }),
+        "in test",
+      ),
+    ).toThrow(/envPrefix.*source env/);
+  });
+});

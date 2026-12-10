@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as yamlParse } from "yaml";
@@ -64,6 +64,7 @@ import {
   runDeviceAdd,
   runDeviceList,
   runDeviceRemove,
+  splitCommandLine,
 } from "../../../src/cli/device.js";
 
 const mockInput = vi.mocked(inquirer.input);
@@ -215,6 +216,7 @@ describe("device add — RouterOS", () => {
 
 describe("device add — SwOS", () => {
   it("skips TLS and RouterOS version, allows an empty password, probes sys.b", async () => {
+    mockSelect.mockResolvedValueOnce("env");
     mockInput
       .mockResolvedValueOnce("switch-01")
       .mockResolvedValueOnce("10.0.0.2")
@@ -231,7 +233,9 @@ describe("device add — SwOS", () => {
 
     await runDeviceAdd({ type: "swos-lite" });
 
-    expect(mockSelect).not.toHaveBeenCalled();
+    // --type answered the device type, so the only question is where the password is kept.
+    expect(mockSelect).toHaveBeenCalledTimes(1);
+    expect(mockSelect.mock.calls[0][0]).toMatchObject({ message: "Where is the password kept?" });
     expect(clients.swosArgs[0]?.slice(0, 3)).toEqual([
       "10.0.0.2",
       80,
@@ -247,6 +251,82 @@ describe("device add — SwOS", () => {
     });
     expect(env().SWITCH_01_PASS).toBe("");
     expect(mockInput.mock.calls[3][0]).toMatchObject({ default: "SWITCH_01" });
+  });
+});
+
+describe("device add — password from a command", () => {
+  it("stores username and passwordCommand, probes with the command's output, writes no .env", async () => {
+    mockSelect.mockResolvedValueOnce("command");
+    mockInput
+      .mockResolvedValueOnce("switch-01")
+      .mockResolvedValueOnce("10.0.0.2")
+      .mockResolvedValueOnce("80")
+      .mockResolvedValueOnce("admin")
+      .mockResolvedValueOnce(`"${process.execPath}" -e "process.stdout.write('pw from store')"`)
+      .mockResolvedValueOnce("");
+    mockConfirm
+      .mockResolvedValueOnce(true) // test
+      .mockResolvedValueOnce(false); // default
+    clients.swosGet.mockResolvedValueOnce({ identity: "sw1", model: "CSS326", version: "2.19" });
+
+    await runDeviceAdd({ type: "swos" });
+
+    expect(mockPassword).not.toHaveBeenCalled();
+    expect(clients.swosArgs[0]?.[2]).toEqual({ username: "admin", password: "pw from store" });
+    expect(routers()["switch-01"]).toMatchObject({
+      credentials: {
+        source: "command",
+        username: "admin",
+        passwordCommand: [process.execPath, "-e", "process.stdout.write('pw from store')"],
+      },
+    });
+    expect(existsSync(envPath())).toBe(false);
+  });
+
+  it("reports a failing command as a failed probe", async () => {
+    mockSelect.mockResolvedValueOnce("command");
+    mockInput
+      .mockResolvedValueOnce("switch-01")
+      .mockResolvedValueOnce("10.0.0.2")
+      .mockResolvedValueOnce("80")
+      .mockResolvedValueOnce("admin")
+      .mockResolvedValueOnce("mikromcp-no-such-credential-helper lookup")
+      .mockResolvedValueOnce("");
+    mockConfirm
+      .mockResolvedValueOnce(true) // test
+      .mockResolvedValueOnce(false); // save anyway? no
+
+    await runDeviceAdd({ type: "swos" });
+
+    expect(clients.swosArgs).toEqual([]);
+    expect(output.join("\n")).toContain("mikromcp-no-such-credential-helper");
+    expect(existsSync(routersPath())).toBe(false);
+  });
+});
+
+describe("splitCommandLine", () => {
+  it("splits on spaces and keeps quoted arguments whole", () => {
+    expect(splitCommandLine(`secret-tool lookup service mikromcp`)).toEqual([
+      "secret-tool",
+      "lookup",
+      "service",
+      "mikromcp",
+    ]);
+    expect(splitCommandLine(`powershell -Command "Get-Secret 'sw 1'"`)).toEqual([
+      "powershell",
+      "-Command",
+      "Get-Secret 'sw 1'",
+    ]);
+    expect(splitCommandLine(`'C:\\Program Files\\op.exe' read x`)).toEqual([
+      "C:\\Program Files\\op.exe",
+      "read",
+      "x",
+    ]);
+  });
+
+  it("keeps an empty quoted argument and refuses an unclosed quote", () => {
+    expect(splitCommandLine(`helper ""`)).toEqual(["helper", ""]);
+    expect(() => splitCommandLine(`helper "open`)).toThrow(/quote/);
   });
 });
 
@@ -302,6 +382,17 @@ describe("device list", () => {
       /core-01 \(default\).*RouterOS 7\.16.*https:\/\/10\.0\.0\.1:443.*tags: core.*credentials set/,
     );
     expect(text).toMatch(/switch-01.*SwOS.*http:\/\/10\.0\.0\.2:80.*SWITCH_01 not set/);
+  });
+
+  it("shows a device whose password comes from a command", () => {
+    seed(`  switch-02:
+    host: "10.0.0.3"
+    port: 80
+    deviceType: swos
+    credentials: { source: command, username: admin, passwordCommand: [secret-tool, lookup] }
+`);
+    runDeviceList();
+    expect(output.join("\n")).toMatch(/switch-02.*password from secret-tool/);
   });
 
   it("says so when there is no file", () => {
