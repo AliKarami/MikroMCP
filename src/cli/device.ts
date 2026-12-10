@@ -8,6 +8,7 @@ import { HttpError, RouterOSRestClient } from "../adapter/rest-client.js";
 import { SwosClient } from "../adapter/swos-client.js";
 import { loadAppConfig } from "../config/app-config.js";
 import { RouterRegistry, INLINE_ROUTERS_VAR } from "../config/router-registry.js";
+import { getCredentials } from "../config/secrets.js";
 import type { RouterConfig } from "../types.js";
 import { readEnvValue, updateEnvFile } from "./env-file.js";
 import { type DeviceEntry, deleteDevice, putDevice } from "./routers-file.js";
@@ -18,7 +19,10 @@ export interface NewDevice {
   id: string;
   kind: DeviceKind;
   entry: DeviceEntry;
-  /** Undefined when the env prefix is shared with a device whose credentials are already set. */
+  /**
+   * Undefined when the env prefix is shared with a device whose credentials are
+   * already set, or when the password comes from a `passwordCommand`.
+   */
   credentials?: { username: string; password: string };
 }
 
@@ -79,7 +83,39 @@ export function readDevices(path: string): Record<string, Partial<DeviceEntry>> 
 }
 
 function envPrefixOf(entry: Partial<DeviceEntry>): string | undefined {
-  return entry.credentials?.envPrefix;
+  const creds = entry.credentials;
+  return creds?.source === "env" ? creds.envPrefix : undefined;
+}
+
+/**
+ * Split a typed command line into program and arguments. Single and double
+ * quotes group; a backslash is an ordinary character, so Windows paths type
+ * as they are written.
+ */
+export function splitCommandLine(line: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let quote: string | undefined;
+  for (const ch of line) {
+    if (quote) {
+      if (ch === quote) quote = undefined;
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      inWord = true;
+    } else if (/\s/.test(ch)) {
+      if (inWord) words.push(word);
+      word = "";
+      inWord = false;
+    } else {
+      word += ch;
+      inWord = true;
+    }
+  }
+  if (quote) throw new Error(`Unclosed ${quote} quote in the command`);
+  if (inWord) words.push(word);
+  return words;
 }
 
 /**
@@ -178,6 +214,51 @@ export async function promptDevice(options: {
     }),
   );
 
+  const storage = await select<"env" | "command">({
+    message: "Where is the password kept?",
+    choices: [
+      { value: "env", name: `In ${mikromcpEnvPath()} (plain text, readable by your user)` },
+      {
+        value: "command",
+        name: "Printed by a command (OS credential store, password manager)",
+      },
+    ],
+    default: "env",
+  });
+  if (storage === "command") {
+    const username = (
+      await input({
+        message: "Username:",
+        ...(kind === "swos" ? { default: "admin" } : {}),
+        validate: (v) => (v.trim().length > 0 ? true : "Username is required"),
+      })
+    ).trim();
+    const passwordCommand = splitCommandLine(
+      await input({
+        message: "Command that prints the password (quote arguments that contain spaces):",
+        validate: (v) => {
+          try {
+            return splitCommandLine(v).length > 0 || "A command is required";
+          } catch (err) {
+            return (err as Error).message;
+          }
+        },
+      }),
+    );
+    const tags = splitTags(
+      await input({ message: "Tags (comma-separated, optional):", default: "" }),
+    );
+    const entry: DeviceEntry = {
+      host,
+      port,
+      ...(kind === "swos" ? { deviceType: "swos" as const } : { tls }),
+      credentials: { source: "command", username, passwordCommand },
+      tags,
+    };
+    if (kind === "routeros") entry.rosVersion = await askRosVersion();
+    return { id, kind, entry };
+  }
+
   let envPrefix = "";
   let reuse = false;
   for (;;) {
@@ -232,17 +313,19 @@ export async function promptDevice(options: {
     credentials: { source: "env", envPrefix },
     tags,
   };
-  if (kind === "routeros") {
-    entry.rosVersion = (
-      await input({
-        message: "RouterOS version (e.g. 7.16):",
-        default: "7",
-        validate: (v) => (v.trim().length > 0 ? true : "Version is required"),
-      })
-    ).trim();
-  }
+  if (kind === "routeros") entry.rosVersion = await askRosVersion();
 
   return { id, kind, entry, credentials };
+}
+
+async function askRosVersion(): Promise<string> {
+  return (
+    await input({
+      message: "RouterOS version (e.g. 7.16):",
+      default: "7",
+      validate: (v) => (v.trim().length > 0 ? true : "Version is required"),
+    })
+  ).trim();
 }
 
 function routerConfigOf(device: NewDevice): RouterConfig {
@@ -258,21 +341,30 @@ function routerConfigOf(device: NewDevice): RouterConfig {
   };
 }
 
-function credentialsOf(device: NewDevice): { username: string; password: string } | undefined {
+type ProbeCredentials = { username: string; password: string } | { error: string };
+
+function credentialsOf(device: NewDevice): ProbeCredentials {
   if (device.credentials) return device.credentials;
-  const prefix = device.entry.credentials.envPrefix;
+  const creds = device.entry.credentials;
+  if (creds.source === "command") {
+    try {
+      return getCredentials(routerConfigOf(device));
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  const prefix = creds.envPrefix;
   const username = process.env[`${prefix}_USER`];
   const pass = process.env[`${prefix}_PASS`];
-  return username !== undefined && pass !== undefined ? { username, password: pass } : undefined;
+  return username !== undefined && pass !== undefined
+    ? { username, password: pass }
+    : { error: `${prefix}_USER / ${prefix}_PASS are not set in this shell` };
 }
 
 /** Reach the device the way the server would and say what answered. */
 export async function probeDevice(device: NewDevice): Promise<{ ok: boolean; message: string }> {
   const credentials = credentialsOf(device);
-  if (!credentials) {
-    const prefix = device.entry.credentials.envPrefix;
-    return { ok: false, message: `${prefix}_USER / ${prefix}_PASS are not set in this shell` };
-  }
+  if ("error" in credentials) return { ok: false, message: credentials.error };
   const config = routerConfigOf(device);
   const started = Date.now();
   const elapsed = () => `${Date.now() - started}ms`;
@@ -325,8 +417,8 @@ export async function offerProbe(device: NewDevice): Promise<boolean> {
 }
 
 function envVarsOf(device: NewDevice): Record<string, string> {
-  if (!device.credentials) return {};
-  const prefix = device.entry.credentials.envPrefix;
+  const prefix = envPrefixOf(device.entry);
+  if (!device.credentials || prefix === undefined) return {};
   return {
     [`${prefix}_USER`]: device.credentials.username,
     [`${prefix}_PASS`]: device.credentials.password,
@@ -426,11 +518,16 @@ export function runDeviceList(): void {
 
   const effectiveDefault = defaultRouter ?? (devices.length === 1 ? devices[0].id : undefined);
   for (const device of devices) {
-    const prefix = device.credentials.envPrefix;
+    const { envPrefix: prefix, passwordCommand } = device.credentials;
     const hasCreds =
       prefix !== undefined &&
       process.env[`${prefix}_USER`] !== undefined &&
       process.env[`${prefix}_PASS`] !== undefined;
+    const credStatus = passwordCommand
+      ? chalk.green(`password from ${passwordCommand[0]}`)
+      : hasCreds
+        ? chalk.green("credentials set")
+        : chalk.yellow(`${prefix ?? "credentials"} not set`);
     const kind = device.deviceType === "swos" ? "SwOS" : `RouterOS ${device.rosVersion}`;
     const scheme = device.tls.enabled ? "https" : "http";
     const line = [
@@ -438,9 +535,7 @@ export function runDeviceList(): void {
       kind,
       `${scheme}://${device.host}:${device.port}`,
       device.tags.length > 0 ? `tags: ${device.tags.join(", ")}` : "",
-      hasCreds
-        ? chalk.green("credentials set")
-        : chalk.yellow(`${prefix ?? "credentials"} not set`),
+      credStatus,
     ].filter(Boolean);
     console.log(line.join(chalk.dim("  ·  ")));
   }

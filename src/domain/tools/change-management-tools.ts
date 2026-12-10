@@ -23,6 +23,7 @@ import { compactFields, withDryRunDiff } from "./pagination.js";
 import type { SwosClient } from "../../adapter/swos-client.js";
 import { parseWireBlob, presentableBlob } from "../../adapter/swos-protocol.js";
 import { unionVlanBlob } from "../swos/switch-config.js";
+import { releaseOnAuthFailure } from "../../mcp/auth-failure.js";
 
 const log = createLogger("change-management");
 
@@ -729,6 +730,8 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           });
         } catch (err) {
           const error = err instanceof MikroMCPError ? err : enrichError(err, { tool: step.tool });
+          // The failure is returned, not thrown, so the executor never sees it.
+          releaseOnAuthFailure(error, context.routerId, context.connectionPool);
           recordOutcome({
             journalPath,
             journalId: stepJournalId,

@@ -13,6 +13,10 @@ import { recordAttempt } from "../../../src/domain/snapshot/write-journal.js";
 import { withIdentity } from "../../../src/middleware/auth.js";
 import type { Identity } from "../../../src/types.js";
 import { z } from "zod";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { forgetCredentials } from "../../../src/config/secrets.js";
 
 // Stub modules that require real I/O or external state
 vi.mock("../../../src/observability/audit-log.js", () => ({ auditLog: vi.fn() }));
@@ -462,6 +466,49 @@ describe("executeToolCall", () => {
     });
     await executeToolCall(tool, { routerId: "r1" }, deps);
     expect(removeClient).toHaveBeenCalledWith("r1");
+  });
+
+  it("runs a router's passwordCommand again after a ROUTER_AUTH_FAILED call", async () => {
+    const counter = join(mkdtempSync(join(tmpdir(), "mikromcp-exec-")), "count");
+    const commandRouter = {
+      id: "r1",
+      host: "h",
+      port: 80,
+      tls: { enabled: false, rejectUnauthorized: false },
+      credentials: {
+        source: "command" as const,
+        username: "admin",
+        passwordCommand: [
+          process.execPath,
+          "-e",
+          `require("fs").appendFileSync(${JSON.stringify(counter)},"x");process.stdout.write("pw")`,
+        ],
+      },
+      tags: [],
+      rosVersion: "7.x",
+    };
+    const deps = makeDeps();
+    (deps.registry.getRouter as ReturnType<typeof vi.fn>).mockReturnValue(commandRouter);
+    const ok = makeReadTool(async () => ({ content: "ok", structuredContent: {} }));
+    const authFails = makeReadTool(async () => {
+      throw new MikroMCPError({
+        category: ErrorCategory.ROUTER_AUTH_FAILED,
+        code: "HTTP_401",
+        message: "auth failed",
+        recoverability: { retryable: false, suggestedAction: "fix creds" },
+      });
+    });
+
+    try {
+      await executeToolCall(ok, { routerId: "r1" }, deps);
+      await executeToolCall(ok, { routerId: "r1" }, deps);
+      expect(readFileSync(counter, "utf-8")).toBe("x");
+      await executeToolCall(authFails, { routerId: "r1" }, deps);
+      await executeToolCall(ok, { routerId: "r1" }, deps);
+      expect(readFileSync(counter, "utf-8")).toBe("xx");
+    } finally {
+      forgetCredentials("r1");
+    }
   });
 
   it("skipRouterContext — registry.getRouter is never called, handler still runs", async () => {

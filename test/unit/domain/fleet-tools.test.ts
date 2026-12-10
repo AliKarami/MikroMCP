@@ -14,6 +14,7 @@ import type { RouterOSRestClient } from "../../../src/adapter/rest-client.js";
 import type { RouterConfig } from "../../../src/types.js";
 import type { AppConfig } from "../../../src/config/app-config.js";
 import { MikroMCPError, ErrorCategory } from "../../../src/domain/errors/error-types.js";
+import { forgetCredentials } from "../../../src/config/secrets.js";
 
 vi.mock("../../../src/middleware/authz.js", () => ({
   checkAuthz: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("../../../src/adapter/adapter-factory.js", () => ({
 
 vi.mock("../../../src/config/secrets.js", () => ({
   getCredentials: vi.fn().mockReturnValue({ username: "admin", password: "pass" }),
+  forgetCredentials: vi.fn(),
 }));
 
 vi.mock("../../../src/domain/snapshot/snapshot-engine.js", () => ({
@@ -531,6 +533,29 @@ describe("fleet-tools", () => {
       );
     });
 
+    it("releases the pooled client and cached password when the router refuses the login", async () => {
+      const removeClient = vi.fn();
+      const ctx = makeContext({
+        routerClient: {
+          get: vi.fn().mockRejectedValue(
+            new MikroMCPError({
+              category: ErrorCategory.ROUTER_AUTH_FAILED,
+              code: "HTTP_401",
+              message: "auth failed",
+              recoverability: { retryable: false, suggestedAction: "fix creds" },
+            }),
+          ),
+        } as unknown as RouterOSRestClient,
+        connectionPool: { removeClient } as unknown as ToolContext["connectionPool"],
+      });
+
+      const result = await healthTool.handler({ routerId: "test-router" }, ctx);
+
+      expect(result.structuredContent).toMatchObject({ healthy: false });
+      expect(removeClient).toHaveBeenCalledWith("test-router");
+      expect(forgetCredentials).toHaveBeenCalledWith("test-router");
+    });
+
     it("returns healthy=false (no throw) when routerClient.get throws", async () => {
       const ctx = makeContext({
         routerClient: {
@@ -728,6 +753,34 @@ describe("fleet-tools", () => {
       expect(results).toHaveLength(2);
       expect(results[0]).toMatchObject({ routerId: "asghar", status: "error" });
       expect(results[1]).toMatchObject({ routerId: "akbar", status: "error" });
+    });
+
+    it("releases a router's pooled client and cached password when its login is refused", async () => {
+      vi.mocked(mockReadTool.handler).mockImplementation(async (_p, routerCtx) => {
+        if (routerCtx.routerId === "r1") {
+          throw new MikroMCPError({
+            category: ErrorCategory.ROUTER_AUTH_FAILED,
+            code: "HTTP_401",
+            message: "auth failed",
+            recoverability: { retryable: false, suggestedAction: "fix creds" },
+          });
+        }
+        return { content: "ok", structuredContent: {} };
+      });
+      const removeClient = vi.fn();
+      const ctx = makeFleetContext();
+      (ctx.connectionPool as unknown as { removeClient: unknown }).removeClient = removeClient;
+
+      const result = await bulkReadTool.handler(
+        { toolName: "list_interfaces", routerIds: ["r1", "r2"], params: {} },
+        ctx,
+      );
+
+      expect(result.structuredContent).toMatchObject({ succeeded: 1, failed: 1 });
+      expect(removeClient).toHaveBeenCalledTimes(1);
+      expect(removeClient).toHaveBeenCalledWith("r1");
+      expect(forgetCredentials).toHaveBeenCalledWith("r1");
+      expect(forgetCredentials).not.toHaveBeenCalledWith("r2");
     });
 
     it("auth failure per router yields error status for that router", async () => {

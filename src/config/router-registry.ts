@@ -37,11 +37,38 @@ const RouterConfigSchema = z
       .optional(),
     credentials: z
       .object({
-        source: z.enum(["env", "vault"]),
+        source: z.enum(["env", "command", "vault"]),
         envPrefix: z.string().optional(),
+        username: z.string().min(1).optional(),
+        passwordCommand: z
+          .array(z.string())
+          .min(1, "passwordCommand needs at least the program to run")
+          .refine((cmd) => cmd[0] !== "", "the first passwordCommand entry is the program to run")
+          .optional(),
         vaultPath: z.string().optional(),
       })
-      .strict(),
+      .strict()
+      // A field the chosen source does not read is refused rather than ignored:
+      // a password the server silently never uses is worse than an error.
+      .superRefine((creds, ctx) => {
+        const issue = (path: string, message: string) =>
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+        if (creds.source === "command") {
+          if (creds.username === undefined)
+            issue("username", "username is required with source command");
+          if (creds.passwordCommand === undefined) {
+            issue("passwordCommand", "passwordCommand is required with source command");
+          }
+          if (creds.envPrefix !== undefined)
+            issue("envPrefix", "envPrefix is only read with source env");
+          return;
+        }
+        if (creds.username !== undefined)
+          issue("username", "username is only read with source command");
+        if (creds.passwordCommand !== undefined) {
+          issue("passwordCommand", "passwordCommand is only read with source command");
+        }
+      }),
     tags: z.array(z.string()).default([]),
     rosVersion: z.string().min(1).optional(),
     sshPort: z.number().int().min(1).max(65535).optional(),

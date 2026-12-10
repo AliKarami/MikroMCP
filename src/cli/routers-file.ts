@@ -9,7 +9,9 @@ export interface DeviceEntry {
   port: number;
   deviceType?: "swos";
   tls?: { enabled: boolean; rejectUnauthorized: boolean; fingerprint?: string };
-  credentials: { source: "env"; envPrefix: string };
+  credentials:
+    | { source: "env"; envPrefix: string }
+    | { source: "command"; username: string; passwordCommand: string[] };
   tags: string[];
   rosVersion?: string;
 }

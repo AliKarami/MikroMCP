@@ -43,13 +43,17 @@ function makeSwitch(opts: { version?: string; backup?: Buffer } = {}) {
 let dataDir: string;
 const swosDir = () => join(dataDir, "swos");
 
-function makeContext(sw: ReturnType<typeof makeSwitch>, secrets: Record<string, string> = {}) {
+function makeContext(
+  sw: ReturnType<typeof makeSwitch>,
+  secrets: Record<string, string> = {},
+  credentials: Record<string, unknown> = { source: "env", envPrefix: "SWITCH_CORE" },
+) {
   return {
     routerId: "switch-01",
     correlationId: "test-corr",
     swosClient: sw.client as unknown as SwosClient,
     deviceClient: sw.client,
-    routerConfig: { credentials: { source: "env", envPrefix: "SWITCH_CORE" } },
+    routerConfig: { credentials },
     appConfig: { dataDir, configSecrets: {}, passwordSecrets: secrets },
   } as unknown as ToolContext;
 }
@@ -626,6 +630,20 @@ describe("swosMaintenanceTools", () => {
       expect(sw.client.changePassword).toHaveBeenCalledWith("n3w-pass", "pwd");
       expect(result.content).toContain("SWITCH_CORE_PASS");
       expect(JSON.stringify(result)).not.toContain("n3w-pass");
+    });
+
+    it("with source command, says to update the store the passwordCommand reads", async () => {
+      const sw = makeSwitch();
+      const result = await passwordTool.handler(
+        params({ dryRun: false }),
+        makeContext(
+          sw,
+          { SWITCH_NEW_PASS: "n3w-pass" },
+          { source: "command", username: "admin", passwordCommand: ["secret-tool", "lookup"] },
+        ),
+      );
+      expect(result.content).toContain("passwordCommand (secret-tool)");
+      expect(result.content).not.toContain("_PASS");
     });
   });
 });

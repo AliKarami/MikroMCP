@@ -55,8 +55,10 @@ The file is validated strictly at startup — an unknown key or a missing requir
 | `tls.rejectUnauthorized` | with `tls` | Verify the server certificate against the system CA store (or `tls.ca`). `false` only for self-signed certificates |
 | `tls.ca` | no | Path to a PEM file whose certificate(s) are trusted instead of the system store |
 | `tls.fingerprint` | no | SHA-256 fingerprint of the server certificate to pin (hex, colons optional). The connection is refused on mismatch |
-| `credentials.source` | yes | `env` — read `<envPrefix>_USER` / `<envPrefix>_PASS` from the environment. (`vault` passes validation but is rejected at runtime; it is reserved) |
+| `credentials.source` | yes | `env` — read `<envPrefix>_USER` / `<envPrefix>_PASS` from the environment. `command` — the password is what `passwordCommand` prints, so it can stay in an OS credential store (see [Password from a command](#password-from-a-command-os-credential-store)). (`vault` passes validation but is rejected at runtime; it is reserved) |
 | `credentials.envPrefix` | with `env` | Prefix for the two credential variables |
+| `credentials.username` | with `command` | The user name. It is not secret, so it lives in `routers.yaml` |
+| `credentials.passwordCommand` | with `command` | Program and arguments as a list, run without a shell; its output is the password |
 | `tags` | no | Free-form labels; used to target routers in `list_routers` and `bulk_execute` |
 | `rosVersion` | RouterOS | RouterOS version string such as `"7.14"`; selects REST paths that differ between releases |
 | `sshPort` | no | SSH/SFTP port (default `22`) |
@@ -208,6 +210,46 @@ export ROUTER_EDGE01_PASS=your-password
 ```
 
 Credentials are never logged or included in tool responses.
+
+### Password from a command (OS credential store)
+
+With `source: command`, MikroMCP runs `passwordCommand` and uses what it prints as the password, so the password never has to be in `.env`. Any store with a command-line reader works: Windows DPAPI or SecretManagement, the macOS Keychain, libsecret on Linux, or a password manager CLI such as `op`, `bw` or `pass`.
+
+```yaml
+routers:
+  switch-01:
+    host: "192.168.88.2"
+    port: 80
+    deviceType: swos
+    credentials:
+      source: command
+      username: admin
+      passwordCommand: ["secret-tool", "lookup", "service", "mikromcp", "device", "switch-01"]
+    tags: ["access"]
+```
+
+- The first list entry is the program and the rest are its arguments, passed as written: there is no shell, so no quoting, pipes or `$VARIABLES`. On Windows the program must be an `.exe` (such as `powershell`); run a `.cmd` or `.bat` through `cmd /c`.
+- The command must print the password and exit 0 without asking anything. Its stdin is closed, and it is stopped after 30 seconds. One trailing line break is removed; an empty output is an empty password (a factory-fresh SwOS switch).
+- It runs as the user the server runs as, on a device's first tool call, and the result is kept in memory. After an authentication failure the server runs it again, so a password changed in the store takes effect on the next call. Editing the command in `routers.yaml` and reloading also runs it again.
+- A non-zero exit, a missing program or a timeout fails the call with `PASSWORD_COMMAND_FAILED`. What the command printed is never included in the error or the logs. `mikromcp doctor` runs the command for each device, so check a new one there.
+- Anyone who can edit `routers.yaml` (or set `MIKROMCP_ROUTERS`) can make the server run a program, so treat the file like a script: writable only by the account that runs the server. No tool writes it; `reload_config` only reads it.
+
+`mikromcp device add` offers this choice: answer *Printed by a command* and type the command line, quoting arguments that contain spaces.
+
+Recipes, one per store. Each stores the password once by hand and then reads it:
+
+| Store | Store the password once | `passwordCommand` |
+|---|---|---|
+| Windows DPAPI file (readable only by your Windows account on that machine) | `Read-Host -AsSecureString \| ConvertFrom-SecureString \| Set-Content $HOME\.mikromcp\switch-01.pw` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Net.NetworkCredential]::new('', (Get-Content $HOME\\.mikromcp\\switch-01.pw \| ConvertTo-SecureString)).Password"]` |
+| Windows, a credential saved with `Export-Clixml` | `Get-Credential admin \| Export-Clixml $HOME\.mikromcp\switch-01.xml` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Import-Clixml $HOME\\.mikromcp\\switch-01.xml).GetNetworkCredential().Password"]` |
+| Windows SecretManagement (any registered vault; a SecretStore vault must be set not to ask for its password) | `Set-Secret mikromcp-switch-01` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-Secret mikromcp-switch-01 -AsPlainText"]` |
+| macOS Keychain | `security add-generic-password -s mikromcp -a switch-01 -w` | `["security", "find-generic-password", "-s", "mikromcp", "-a", "switch-01", "-w"]` |
+| Linux Secret Service (GNOME Keyring, KWallet) | `secret-tool store --label="MikroMCP switch-01" service mikromcp device switch-01` | `["secret-tool", "lookup", "service", "mikromcp", "device", "switch-01"]` |
+| `pass` | `pass insert mikromcp/switch-01` | `["pass", "show", "mikromcp/switch-01"]` |
+
+The keychain stores need an unlocked login session: a server started at boot as a service, before anyone logs in, cannot read them. `pass` prints the whole entry, so keep the password alone on its first and only line.
+
+The `MIKROMCP_SECRET_<NAME>` and `MIKROMCP_PASSWORD_<NAME>` values (SNMP community, backup and new device passwords) still come from the environment.
 
 ---
 

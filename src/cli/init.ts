@@ -238,8 +238,9 @@ function writeIdentitiesYaml(data: CollectedData): boolean {
 }
 
 function credentialVars(device: NewDevice): Record<string, string> {
-  if (!device.credentials) return {};
-  const prefix = device.entry.credentials.envPrefix;
+  const creds = device.entry.credentials;
+  if (!device.credentials || creds.source !== "env") return {};
+  const prefix = creds.envPrefix;
   return {
     [`${prefix}_USER`]: device.credentials.username,
     [`${prefix}_PASS`]: device.credentials.password,

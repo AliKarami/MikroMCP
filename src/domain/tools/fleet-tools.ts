@@ -10,6 +10,7 @@ import { createLogger } from "../../observability/logger.js";
 import { auditLog } from "../../observability/audit-log.js";
 import { checkAuthz } from "../../middleware/authz.js";
 import { buildRouterToolContext } from "../../mcp/tool-context.js";
+import { releaseOnAuthFailure } from "../../mcp/auth-failure.js";
 import {
   getOrCreateBreaker,
   assertMaintenanceWindow,
@@ -392,6 +393,7 @@ async function fleetStateFingerprint(
               await fingerprintCall(routerContext.deviceClient, targetTool, callParams),
             ];
           } catch (err) {
+            releaseOnAuthFailure(err, router.id, context.connectionPool);
             log.warn(
               { err, routerId: router.id },
               "Could not read state for the fleet fingerprint",
@@ -536,6 +538,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
     } catch (err) {
       const elapsed = Date.now() - start;
       const message = err instanceof Error ? err.message : String(err);
+      releaseOnAuthFailure(err, router.id, context.connectionPool);
       if (journalId) {
         recordOutcome({
           journalPath: journalPath!,
@@ -643,6 +646,8 @@ export function createFleetTools(baseTools: ToolDefinition[]): ToolDefinition[] 
       } catch (err) {
         const latencyMs = Date.now() - startMs;
         const message = err instanceof Error ? err.message : String(err);
+        // This tool never throws, so the executor never sees the auth failure.
+        releaseOnAuthFailure(err, context.routerId, context.connectionPool);
         return {
           content: `Router ${context.routerId} is unhealthy: ${message}`,
           structuredContent: {

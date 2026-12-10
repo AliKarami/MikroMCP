@@ -10,6 +10,9 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+### Added
+- `credentials.source: command` keeps a device's password out of `.env`. The server runs `passwordCommand` (a program and its arguments, no shell, stdin closed, 30-second limit) and uses what it prints, so the password can stay in the Windows DPAPI or SecretManagement store, the macOS Keychain, libsecret, or a password manager CLI. The user name goes in `routers.yaml` as `credentials.username`. The result is kept in memory and the command runs again after an authentication failure, including one that `bulk_read`, `bulk_execute`, `apply_plan` or `check_router_health` reports instead of throwing, so a password rotated in the store takes effect on the next call. The command's output never appears in an error or a log. `mikromcp device add` offers it as *Printed by a command*, `device list` shows it, and `set_swos_password` tells you to update the store instead of a `_PASS` variable. [Configuration](docs/wiki/Configuration.md#password-from-a-command-os-credential-store) has a recipe for each store ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
+
 ## [1.20.0] - 2026-12-09
 
 Two themes. Clients that show the model only a tool's text result (Claude Desktop, Claude Code) now see what used to be only in `structuredContent`: `fetch_url`'s body, every dry run's changes, `bulk_execute` and `apply_plan` per-router and per-step results with their journal IDs, rule IDs, script source, and more ([#175](https://github.com/AliKarami/MikroMCP/issues/175), [#178](https://github.com/AliKarami/MikroMCP/issues/178)). And `rollback_change` works: it failed on most paths it snapshots, because RouterOS rejects read-only fields the snapshots kept. Every snapshotted path is now covered by a live-router round-trip test.

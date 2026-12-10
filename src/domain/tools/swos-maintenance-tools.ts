@@ -752,7 +752,7 @@ const setPasswordSchema = z
 const setSwosPasswordTool: ToolDefinition = {
   name: "set_swos_password",
   title: "Set SwOS Password",
-  description: `Change a SwOS switch's admin password, as the web UI's Password Change does. The new password comes from the server secret MIKROMCP_PASSWORD_<newPasswordSecret>, never from the conversation; the current one is the router's configured credential. Passwords are ASCII, at most ${MAX_SWOS_PASSWORD_LENGTH} characters. After the change this call's client keeps working with the new password, but the server rebuilds the client from the router's configured credential ({PREFIX}_PASS) after any authentication failure or restart, so that variable must be updated right away. On SwOS Lite the switch does not answer the change; the result is confirmed by logging in with the new password. dryRun defaults to true.`,
+  description: `Change a SwOS switch's admin password, as the web UI's Password Change does. The new password comes from the server secret MIKROMCP_PASSWORD_<newPasswordSecret>, never from the conversation; the current one is the router's configured credential. Passwords are ASCII, at most ${MAX_SWOS_PASSWORD_LENGTH} characters. After the change this call's client keeps working with the new password, but the server rebuilds the client from the router's configured credential ({PREFIX}_PASS) after any authentication failure or restart, so that variable (or the store a passwordCommand reads) must be updated right away. On SwOS Lite the switch does not answer the change; the result is confirmed by logging in with the new password. dryRun defaults to true.`,
   inputSchema: setPasswordSchema,
   annotations: {
     readOnlyHint: false,
@@ -793,10 +793,13 @@ const setSwosPasswordTool: ToolDefinition = {
       );
     }
 
-    const envPrefix = context.routerConfig.credentials.envPrefix;
-    const updateHint = envPrefix
-      ? `Set ${envPrefix}_PASS to the new password now: the server falls back to it after an authentication failure or a restart.`
-      : "Update the router's configured password now: the server falls back to it after an authentication failure or a restart.";
+    const { envPrefix, passwordCommand } = context.routerConfig.credentials;
+    const fallback = "the server falls back to it after an authentication failure or a restart.";
+    const updateHint = passwordCommand
+      ? `Store the new password where the router's passwordCommand (${passwordCommand[0]}) reads it now: ${fallback}`
+      : envPrefix
+        ? `Set ${envPrefix}_PASS to the new password now: ${fallback}`
+        : `Update the router's configured password now: ${fallback}`;
     try {
       const sys = await client.readBlob("sys.b");
       const field = "ver" in sys || "brd" in sys ? "pwd" : "i01";

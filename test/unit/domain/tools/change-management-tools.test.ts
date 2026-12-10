@@ -325,6 +325,32 @@ describe("apply_plan", () => {
   });
 });
 
+describe("apply_plan when the router refuses the login", () => {
+  it("releases the pooled client so the next call logs in afresh", async () => {
+    const tool = makeManageRoute("");
+    vi.mocked(tool.handler).mockRejectedValue(
+      new MikroMCPError({
+        category: ErrorCategory.ROUTER_AUTH_FAILED,
+        code: "HTTP_401",
+        message: "auth failed",
+        recoverability: { retryable: false, suggestedAction: "fix creds" },
+      }),
+    );
+    const applyTool = createChangeManagementTools([tool]).find((t) => t.name === "apply_plan")!;
+    const removeClient = vi.fn();
+    const ctx = makeContext();
+    ctx.connectionPool = { removeClient } as unknown as ToolContext["connectionPool"];
+
+    const result = await applyTool.handler(
+      { routerId: "edge-01", steps: [{ tool: "manage_route", params: { action: "add" } }] },
+      ctx,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(removeClient).toHaveBeenCalledWith("edge-01");
+  });
+});
+
 describe("plan bound to the state plan_changes observed", () => {
   const STEPS = [{ tool: "manage_route", params: { action: "remove", dstAddress: "10.0.0.0/8" } }];
 

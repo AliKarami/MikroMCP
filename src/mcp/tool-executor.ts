@@ -30,6 +30,7 @@ import type { Identity, RouterConfig } from "../types.js";
 import type { ConnectionPool } from "../adapter/connection-pool.js";
 import type { AppConfig } from "../config/app-config.js";
 import type { IdentityRegistry } from "../config/identity-registry.js";
+import { releaseOnAuthFailure } from "./auth-failure.js";
 
 const log = createLogger("tool-executor");
 
@@ -422,12 +423,9 @@ export async function executeToolCall(
         error.recoverability.suggestedAction = `${VERIFY_STATE_PREFIX}${error.recoverability.suggestedAction}`;
       }
 
-      if (error.category === ErrorCategory.ROUTER_AUTH_FAILED) {
-        const failedRouterId = args.routerId as string | undefined;
-        if (failedRouterId) {
-          pool.removeClient(failedRouterId);
-          log.info({ routerId: failedRouterId }, "Evicted pooled client after auth failure");
-        }
+      const failedRouterId = args.routerId as string | undefined;
+      if (failedRouterId && releaseOnAuthFailure(error, failedRouterId, pool)) {
+        log.info({ routerId: failedRouterId }, "Evicted pooled client after auth failure");
       }
 
       if (journalId) {
