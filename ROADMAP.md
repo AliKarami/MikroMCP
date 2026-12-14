@@ -479,6 +479,11 @@ Contributed by [@f0086](https://github.com/f0086).
 - **`credentials.source: command`.** The server runs a `passwordCommand` (no shell, stdin closed, time-limited) and uses its output as the password: Windows DPAPI or SecretManagement, macOS Keychain, libsecret, `pass`, or any password manager CLI. Cached in memory and re-read after an authentication failure; its output never reaches an error or a log.
 - **In the device CLI.** `mikromcp device add` and `init` offer it, `device list` shows it, and `set_swos_password` points at the store.
 
+### v1.21.1 — SwOS fixes from real switches
+
+- **Scoped rollback.** Undoing an `apply_swos_config` restores only the endpoints it wrote, not all six ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+- **Status.** Correct SFP temperatures on full SwOS and all four fans; management changes can be previewed without `includeManagement`.
+
 ## Guiding principles
 
 - **Each milestone ships working tools.** No half-finished features held open across versions.

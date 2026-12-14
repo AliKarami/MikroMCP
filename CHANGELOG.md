@@ -10,6 +10,10 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+## [1.21.1] - 2026-12-14
+
+SwOS fixes from testing on CRS312, CRS305, CSS326 and CSS318 switches. Undoing an `apply_swos_config` no longer rewrites endpoints the apply did not touch, and the switch status shows SFP temperatures and all four fans correctly ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+
 ### Changed
 - `apply_swos_config` previews management changes (address, allow-from) in a dry run without `includeManagement`, with a warning that a real apply needs it, as `write_swos_blob` already did. The real apply is still refused without the flag ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 
