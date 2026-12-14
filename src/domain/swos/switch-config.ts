@@ -986,7 +986,7 @@ function lockoutRisks(
       }
       if (was.lagMode !== port.lagMode || was.lagGroup !== port.lagGroup) {
         risks.push(
-          `Port ${n} has a link and its link aggregation would change; it stops forwarding until the other end matches.`,
+          `Port ${n} has a link and its link aggregation would change; it may stop forwarding until the other end matches.`,
         );
       }
     }

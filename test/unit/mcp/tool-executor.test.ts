@@ -9,7 +9,7 @@ import { dhcpTools } from "../../../src/domain/tools/dhcp-tools.js";
 import { addressListTools } from "../../../src/domain/tools/address-list-tools.js";
 import { fromWire, type WireRecord } from "../helpers/wire.js";
 import { takeSnapshot } from "../../../src/domain/snapshot/snapshot-engine.js";
-import { recordAttempt } from "../../../src/domain/snapshot/write-journal.js";
+import { recordAttempt, recordOutcome } from "../../../src/domain/snapshot/write-journal.js";
 import { withIdentity } from "../../../src/middleware/auth.js";
 import type { Identity } from "../../../src/types.js";
 import { z } from "zod";
@@ -198,6 +198,31 @@ describe("executeToolCall", () => {
           snapshotted: ["ip/address"],
         });
         expect(result.content[0].text).not.toContain("Not undoable");
+      });
+
+      it("offers and journals only the paths a handler says it wrote", async () => {
+        const run = async (written: string[]) => {
+          for (const id of ["s1", "s2"]) {
+            vi.mocked(takeSnapshot).mockResolvedValueOnce({ id } as Awaited<
+              ReturnType<typeof takeSnapshot>
+            >);
+          }
+          const tool = makeWriteTool(["lacp.b", "sys.b"]);
+          tool.handler = async (_params, context) => {
+            context.snapshots!.written = written;
+            return { content: "ok", structuredContent: {} };
+          };
+          return executeToolCall(tool, { routerId: "r1" }, journalDeps());
+        };
+
+        expect(rollbackOf(await run(["lacp.b"]))).toMatchObject({ snapshotted: ["lacp.b"] });
+        expect(vi.mocked(recordOutcome)).toHaveBeenLastCalledWith(
+          expect.objectContaining({ writtenPaths: ["lacp.b"] }),
+        );
+
+        const nothing = await run([]);
+        expect(rollbackOf(nothing)).toMatchObject({ available: false, reason: "NOTHING_WRITTEN" });
+        expect(nothing.content[0].text).not.toContain("Journal ID");
       });
 
       it("a write that takes no snapshot says so, and why (e.g. run_command)", async () => {

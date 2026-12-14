@@ -118,6 +118,23 @@ export function statePathsFor(tool: ToolDefinition, params: Record<string, unkno
   return tool.statePaths ? tool.statePaths(params) : snapshotPathsFor(tool, params);
 }
 
+export interface SnapshotRecord {
+  taken: string[];
+  failed: string[];
+  /**
+   * Filled in by a handler that snapshots more than it writes: the paths it sent
+   * a write to, answered or not. The journal keeps it, so rollback_change leaves
+   * the other paths alone. Unset means every snapshotted path may have changed.
+   */
+  written?: string[];
+}
+
+/** The snapshotted paths rollback_change would restore for this write. */
+export function restorablePaths(snapshots: SnapshotRecord): string[] {
+  const { taken, written } = snapshots;
+  return written ? taken.filter((path) => written.includes(path)) : taken;
+}
+
 export interface ToolContext {
   /**
    * Pooled RouterOS REST client. Platform gating guarantees this is a real REST
@@ -146,7 +163,7 @@ export interface ToolContext {
   /** Server-wide configuration. Use this instead of reading process.env in tool handlers. */
   appConfig: AppConfig;
   /** What the executor snapshotted before this write, by path, and what it could not. */
-  snapshots?: { taken: string[]; failed: string[] };
+  snapshots?: SnapshotRecord;
 }
 
 export interface ToolResult {

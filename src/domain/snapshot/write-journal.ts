@@ -28,6 +28,8 @@ interface OutcomeArgs {
   outcome?: string;
   /** The auto-revert job that guarded the write, when one did (see `auto-revert.ts`). */
   autoRevert?: unknown;
+  /** The paths the write touched, when the tool snapshots more than it writes. */
+  writtenPaths?: string[];
 }
 
 async function appendLine(filePath: string, obj: Record<string, unknown>): Promise<void> {
@@ -178,5 +180,6 @@ export function recordOutcome(args: OutcomeArgs): void {
     outcome: args.outcome,
     durationMs: args.durationMs,
     ...(args.autoRevert === undefined ? {} : { autoRevert: args.autoRevert }),
+    ...(args.writtenPaths === undefined ? {} : { writtenPaths: args.writtenPaths }),
   });
 }

@@ -18,8 +18,13 @@ import { enrichError } from "../domain/errors/error-enricher.js";
 import { createLogger } from "../observability/logger.js";
 import { recordToolCall } from "../observability/metrics.js";
 import { CircuitBreaker } from "../adapter/circuit-breaker.js";
-import type { ToolContext, ToolDefinition } from "../domain/tools/tool-definition.js";
+import type {
+  SnapshotRecord,
+  ToolContext,
+  ToolDefinition,
+} from "../domain/tools/tool-definition.js";
 import {
+  restorablePaths,
   snapshotPathsFor,
   loggableParams,
   unavailableCapability,
@@ -191,6 +196,7 @@ export async function executeToolCall(
   return withContext({ correlationId, tool: tool.name }, async () => {
     const startMs = Date.now();
     let journalId: string | undefined;
+    const snapshots: SnapshotRecord = { taken: [], failed: [] };
     // What the audit log and the journal may hold, settled before anything can
     // fail: a call refused by authz or the platform check is logged too.
     let loggedArgs = loggableParams(tool, args);
@@ -280,7 +286,6 @@ export async function executeToolCall(
       }
 
       const snapshotIds: string[] = [];
-      const snapshots = { taken: [] as string[], failed: [] as string[] };
       if (!tool.annotations.readOnlyHint) {
         for (const path of snapshotPathsFor(tool, handlerArgs)) {
           try {
@@ -348,12 +353,13 @@ export async function executeToolCall(
           phase: "success",
           durationMs: Date.now() - startMs,
           autoRevert: result.structuredContent.autoRevert,
+          writtenPaths: snapshots.written,
         });
         // Surface the journal ID only when rollback_change could use it: a real
         // write with at least one snapshot. Dry runs, plan_changes, apply_plan's
         // own entry and run_command journal too, but have nothing to restore —
         // and a dry run's snapshot would roll back any change made since.
-        if (!dryRun && snapshotIds.length > 0) {
+        if (!dryRun && restorablePaths(snapshots).length > 0) {
           result.structuredContent = { ...result.structuredContent, journalId };
           result.content += `\nJournal ID: ${journalId} (pass to rollback_change to undo).`;
         }
@@ -368,20 +374,27 @@ export async function executeToolCall(
         result.structuredContent.applied !== false &&
         !REPORTS_OWN_ROLLBACK.has(tool.name)
       ) {
+        const restorable = restorablePaths(snapshots);
         const rollback =
-          snapshotIds.length > 0 && journalId
-            ? { available: true, journalId, snapshotted: snapshots.taken }
-            : snapshots.failed.length > 0
+          restorable.length > 0 && journalId
+            ? { available: true, journalId, snapshotted: restorable }
+            : snapshots.written?.length === 0
               ? {
                   available: false,
-                  reason: "SNAPSHOT_FAILED",
-                  detail: `The snapshot of ${snapshots.failed.join(", ")} failed, so there is nothing to restore.`,
+                  reason: "NOTHING_WRITTEN",
+                  detail: "This call wrote nothing, so there is nothing to restore.",
                 }
-              : {
-                  available: false,
-                  reason: "NO_SNAPSHOT",
-                  detail: `${tool.name} takes no snapshot of the configuration, so rollback_change cannot undo it. Note the undo yourself before relying on it.`,
-                };
+              : snapshots.failed.length > 0
+                ? {
+                    available: false,
+                    reason: "SNAPSHOT_FAILED",
+                    detail: `The snapshot of ${snapshots.failed.join(", ")} failed, so there is nothing to restore.`,
+                  }
+                : {
+                    available: false,
+                    reason: "NO_SNAPSHOT",
+                    detail: `${tool.name} takes no snapshot of the configuration, so rollback_change cannot undo it. Note the undo yourself before relying on it.`,
+                  };
         result.structuredContent = { ...result.structuredContent, rollback };
         if (!rollback.available) {
           result.content += `\nNot undoable with rollback_change: ${rollback.detail}`;
@@ -436,6 +449,7 @@ export async function executeToolCall(
           outcome: error.code,
           durationMs: Date.now() - startMs,
           autoRevert: error.details?.autoRevert,
+          writtenPaths: snapshots.written,
         });
       }
 
