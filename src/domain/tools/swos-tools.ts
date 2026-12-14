@@ -212,7 +212,9 @@ function formatStatus(sections: Record<string, unknown>, notServed: string[]): s
         `  Temperature: ${temps.map(([label, t]) => `${String(label)} ${String(t)}°C`).join(", ")}`,
       );
     }
-    const fans = [sys.fan_1, sys.fan_2].filter((f) => typeof f === "number" && f > 0);
+    const fans = [sys.fan_1, sys.fan_2, sys.fan_3, sys.fan_4].filter(
+      (f) => typeof f === "number" && f > 0,
+    );
     if (fans.length > 0) lines.push(`  Fans: ${fans.map((f) => `${String(f)} RPM`).join(", ")}`);
   }
 
@@ -271,7 +273,9 @@ function formatStatus(sections: Record<string, unknown>, notServed: string[]): s
         const part = (sfp.part_number as unknown[] | undefined)?.[i];
         if (!vendor && !part) continue;
         const serial = (sfp.serial as unknown[] | undefined)?.[i];
-        const temp = (sfp.temperature as unknown[] | undefined)?.[i];
+        // -128 = the module has no DOM data, not a temperature.
+        const reading = (sfp.temperature as unknown[] | undefined)?.[i];
+        const temp = reading === -128 ? undefined : reading;
         modules.push(
           `  sfp${i + 1}: ${String(vendor ?? "?")} ${String(part ?? "?")}` +
             `${serial ? ` sn=${String(serial)}` : ""}${temp !== undefined ? ` ${String(temp)}°C` : ""}`,
