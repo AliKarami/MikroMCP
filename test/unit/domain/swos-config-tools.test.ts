@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { swosApplyTiming, swosConfigTools } from "../../../src/domain/tools/swos-config-tools.js";
 import {
+  restorablePaths,
   snapshotPathsFor,
+  type SnapshotRecord,
   type ToolContext,
   loggableParams,
 } from "../../../src/domain/tools/tool-definition.js";
@@ -400,6 +402,70 @@ describe("swosConfigTools", () => {
           message: expect.stringContaining("has no secrets list"),
         });
       }
+    });
+
+    it("previews management changes without includeManagement, with a warning", async () => {
+      const sw = makeSwitch();
+      const result = await applyTool.handler(
+        {
+          routerId: "switch-01",
+          config: { version: 1, system: { static_ip: "192.168.88.2" } },
+        },
+        makeContext(sw),
+      );
+      expect(result.structuredContent).toMatchObject({ action: "dry_run" });
+      expect((result.structuredContent as { warnings: string[] }).warnings).toContainEqual(
+        expect.stringMatching(/\(static_ip\); a real apply refuses this unless includeManagement/),
+      );
+      expect(sw.posts).toEqual([]);
+    });
+
+    describe("records which endpoints it wrote, for rollback_change", () => {
+      const run = async (
+        sw: ReturnType<typeof makeSwitch>,
+        config: unknown,
+        extra: Record<string, unknown> = {},
+      ) => {
+        const snapshots: SnapshotRecord = { taken: ["link.b", "snmp.b", "sys.b"], failed: [] };
+        const outcome = await applyTool
+          .handler({ routerId: "switch-01", config, dryRun: false, ...extra }, {
+            ...makeContext(sw),
+            snapshots,
+          } as ToolContext)
+          .catch((e: unknown) => e);
+        return { snapshots, outcome };
+      };
+      const renamed = { version: 1, system: { identity: "new" }, ports: { "1": { name: "a" } } };
+
+      it("names only the endpoints written", async () => {
+        const { snapshots } = await run(makeSwitch(), {
+          version: 1,
+          ports: { "1": { name: "a" } },
+        });
+        expect(snapshots.written).toEqual(["link.b"]);
+        expect(restorablePaths(snapshots)).toEqual(["link.b"]);
+      });
+
+      it("includes an endpoint whose write was not answered, and not the ones after it", async () => {
+        const { snapshots, outcome } = await run(makeSwitch("link.b"), renamed);
+        expect(outcome).toMatchObject({ code: "SWOS_APPLY_INCOMPLETE" });
+        expect(snapshots.written).toEqual(["link.b"]);
+      });
+
+      it("records nothing for a refused apply or one with no changes", async () => {
+        const refused = await run(makeSwitch(), {
+          version: 1,
+          system: { static_ip: "192.168.88.2" },
+        });
+        expect(refused.outcome).toMatchObject({ code: "SWOS_MANAGEMENT_CHANGE_REFUSED" });
+        expect(refused.snapshots.written).toEqual([]);
+
+        const sw = makeSwitch();
+        await run(sw, renamed);
+        const again = await run(sw, renamed);
+        expect(again.outcome).toMatchObject({ structuredContent: { action: "no_change" } });
+        expect(again.snapshots.written).toEqual([]);
+      });
     });
 
     it("refuses moving management to another VLAN in the same document that changes VLANs", async () => {

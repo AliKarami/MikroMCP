@@ -238,7 +238,7 @@ const applyConfigSchema = z
       .boolean()
       .default(false)
       .describe(
-        "Allow changes to how the switch is reached: address acquisition, static IP and the allow-from settings. Refused unless this is true.",
+        "Allow changes to how the switch is reached: address acquisition, static IP and the allow-from settings. A real apply refuses them unless this is true; a dry run previews them either way.",
       ),
     acceptLockoutRisk: z
       .boolean()
@@ -298,7 +298,7 @@ const applySwosConfigTool: ToolDefinition = {
   name: "apply_swos_config",
   title: "Apply SwOS Config",
   description:
-    "Apply a switch config document (the format get_swos_config exports) to a SwOS switch. Plans every change against the switch first; dryRun defaults to true. Writes only the endpoints that change: the VLAN table grows first (new VLANs and members), then the per-port settings (VLAN, isolation, storm and flood control), port names/negotiation/enabled, LAG and SNMP, then the table shrinks (removed VLANs and members), then system — so no port loses its VLAN mid-apply. Refuses management changes (address, allow-from) unless includeManagement is true, and any plan that would cut a linked port off (its untagged VLAN moved or dropped, a trunk losing tagged VLANs or becoming an access port, a forced VLAN, a port that starts filtering VLANs, the port disabled, renegotiating, isolated from another linked port or moved in or out of a LAG, every linked port dropped from allow_from_ports; only risks the plan introduces) unless acceptLockoutRisk is true. All six endpoints are snapshotted before a real apply, so rollback_change restores the previous state; the result names any endpoint whose snapshot failed, and says so when none was recorded. A document that moves management to another VLAN (allow_from_vlan) and changes a port's VLAN settings or the VLAN table's membership at the same time is refused, because that cannot be written in a safe order (sys.b goes last and cuts the session): apply the VLAN changes first, then the move. `snmp.community` may reference only the secrets bound to the switch (its `secrets` list in routers.yaml); a switch without a list may reference none.",
+    "Apply a switch config document (the format get_swos_config exports) to a SwOS switch. Plans every change against the switch first; dryRun defaults to true. Writes only the endpoints that change: the VLAN table grows first (new VLANs and members), then the per-port settings (VLAN, isolation, storm and flood control), port names/negotiation/enabled, LAG and SNMP, then the table shrinks (removed VLANs and members), then system — so no port loses its VLAN mid-apply. A real apply refuses management changes (address, allow-from) unless includeManagement is true (a dry run previews them with a warning), and any plan that would cut a linked port off (its untagged VLAN moved or dropped, a trunk losing tagged VLANs or becoming an access port, a forced VLAN, a port that starts filtering VLANs, the port disabled, renegotiating, isolated from another linked port or moved in or out of a LAG, every linked port dropped from allow_from_ports; only risks the plan introduces) unless acceptLockoutRisk is true. All six endpoints are snapshotted before a real apply, so rollback_change can restore the ones it wrote; the result names any endpoint whose snapshot failed, and says so when none was recorded. A document that moves management to another VLAN (allow_from_vlan) and changes a port's VLAN settings or the VLAN table's membership at the same time is refused, because that cannot be written in a safe order (sys.b goes last and cuts the session): apply the VLAN changes first, then the move. `snmp.community` may reference only the secrets bound to the switch (its `secrets` list in routers.yaml); a switch without a list may reference none.",
   inputSchema: applyConfigSchema,
   annotations: {
     readOnlyHint: false,
@@ -313,6 +313,8 @@ const applySwosConfigTool: ToolDefinition = {
   redactParams: (params) => ({ ...params, config: redactConfigParam(params.config) }),
   async handler(params: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const parsed = applyConfigSchema.parse(params);
+    const recorded = context.snapshots;
+    if (recorded) recorded.written = [];
     const client = requireSwosClient(context);
     // A config given as text travels through the conversation as it is, so its
     // community must be a ${NAME} reference; an object may carry the value.
@@ -366,13 +368,12 @@ const applySwosConfigTool: ToolDefinition = {
       });
     }
 
-    if (plan.management.length > 0 && !parsed.includeManagement) {
+    const managementSettings = [...new Set(plan.management.map((c) => c.setting))].join(", ");
+    if (plan.management.length > 0 && !parsed.dryRun && !parsed.includeManagement) {
       throw new MikroMCPError({
         category: ErrorCategory.VALIDATION,
         code: "SWOS_MANAGEMENT_CHANGE_REFUSED",
-        message: `The config changes how the switch is reached (${[
-          ...new Set(plan.management.map((c) => c.setting)),
-        ].join(", ")}); nothing was written.`,
+        message: `The config changes how the switch is reached (${managementSettings}); nothing was written.`,
         details: { management: plan.management },
         recoverability: {
           retryable: false,
@@ -398,12 +399,19 @@ const applySwosConfigTool: ToolDefinition = {
 
     const compatibility = firmwareSupport(sys.model, sys.version);
     const banner = `${compatibility.verified ? "Firmware" : "⚠️  Firmware"}: ${compatibility.note}`;
-    const planWarnings = unordered
+    const orderWarnings = unordered
       ? [
           ...plan.warnings,
           `Management moves to VLAN ${String(vlanMove.to)} in the same document that changes a port's VLAN settings or VLAN membership; a real apply refuses this, do the VLAN changes first and the move second.`,
         ]
       : plan.warnings;
+    const planWarnings =
+      plan.management.length > 0 && !parsed.includeManagement
+        ? [
+            ...orderWarnings,
+            `The config changes how the switch is reached (${managementSettings}); a real apply refuses this unless includeManagement is true.`,
+          ]
+        : orderWarnings;
     const warnings = planWarnings.map((w) => `⚠️  ${w}`).join("\n");
     const summary = describePlan(plan);
     const changes = plan.endpoints.map((e) => ({ endpoint: e.endpoint, changes: e.changes }));
@@ -432,6 +440,10 @@ const applySwosConfigTool: ToolDefinition = {
     const written: string[] = [];
     for (const step of toWrite) {
       const label = step.phase === "apply" ? step.endpoint : `${step.endpoint} (${step.phase})`;
+      // Before the POST: one that fails or goes unanswered may still have been applied.
+      if (recorded?.written && !recorded.written.includes(step.endpoint)) {
+        recorded.written.push(step.endpoint);
+      }
       try {
         await client.postRaw(step.endpoint, step.blob);
         written.push(label);
@@ -485,7 +497,7 @@ const applySwosConfigTool: ToolDefinition = {
       missing.length === 0 ? "all" : snapshots.taken.length === 0 ? "none" : "partial";
     const snapshotNote =
       snapshotted === "all"
-        ? "The previous state of all six endpoints was snapshotted — undo with rollback_change using this call's journal ID."
+        ? "The previous state of all six endpoints was snapshotted — rollback_change with this call's journal ID restores the ones it wrote."
         : snapshotted === "none"
           ? snapshots.failed.length > 0
             ? "No endpoint could be snapshotted before the write, so rollback_change cannot restore the previous state; keep the switch's last save_swos_backup file at hand."
@@ -501,7 +513,7 @@ const applySwosConfigTool: ToolDefinition = {
         action: "applied",
         dryRun: false,
         written,
-        snapshots,
+        snapshots: { taken: snapshots.taken, failed: snapshots.failed },
         snapshotted,
         endpoints: changes,
         management: plan.management,

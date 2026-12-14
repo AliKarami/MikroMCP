@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
+import type { SnapshotRecord, ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
 import type { DynamicTargets } from "./tool-definition.js";
 import {
   isEffectiveDryRun,
   loggableParams,
+  restorablePaths,
   snapshotPathsFor,
   statePathsFor,
 } from "./tool-definition.js";
@@ -70,6 +71,22 @@ function hashOf(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+/** The paths an outcome entry says were written; undefined when the tool did not record them. */
+function writtenPathsOf(entry: Record<string, unknown> | undefined): string[] | undefined {
+  return Array.isArray(entry?.writtenPaths) ? (entry.writtenPaths as string[]) : undefined;
+}
+
+/**
+ * Whether a snapshot of the attempt covers something it wrote. Entries that do
+ * not record the written or the snapshotted paths are taken to be covered.
+ */
+function coversAWrite(attempt: Record<string, unknown>, written: string[] | undefined): boolean {
+  if (!written) return true;
+  if (!Array.isArray(attempt.snapshotPaths)) return written.length > 0;
+  const taken = attempt.snapshotPaths as string[];
+  return restorablePaths({ taken, failed: [], written }).length > 0;
+}
+
 /**
  * Whether a journal attempt was a dry run. The executor records the effective
  * value (schema defaults applied); entries written before that carry it only in
@@ -127,7 +144,10 @@ const listJournalTool: ToolDefinition = {
       });
     }
 
-    const outcomes = new Map<string, { phase: string; outcome?: string; durationMs?: number }>();
+    const outcomes = new Map<
+      string,
+      { phase: string; outcome?: string; durationMs?: number; writtenPaths?: string[] }
+    >();
     const attempts: Record<string, unknown>[] = [];
     for (const entry of journal) {
       if (entry.phase === "attempt") attempts.push(entry);
@@ -136,6 +156,7 @@ const listJournalTool: ToolDefinition = {
           phase: entry.phase as string,
           outcome: entry.outcome as string | undefined,
           durationMs: entry.durationMs as number | undefined,
+          writtenPaths: writtenPathsOf(entry),
         });
     }
 
@@ -154,7 +175,7 @@ const listJournalTool: ToolDefinition = {
           params: a.params ?? {},
           snapshotIds,
           dryRun,
-          rollbackable: !dryRun && snapshotIds.length > 0,
+          rollbackable: !dryRun && snapshotIds.length > 0 && coversAWrite(a, outcome?.writtenPaths),
           status: outcome ? outcome.phase : "unknown",
           outcomeCode: outcome?.outcome,
           durationMs: outcome?.durationMs,
@@ -672,7 +693,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
         const stepParams = { ...step.params, routerId: parsed.routerId };
 
         const snapshotIds: string[] = [];
-        const snapshots = { taken: [] as string[], failed: [] as string[] };
+        const snapshots: SnapshotRecord = { taken: [], failed: [] };
         for (const path of snapshotPathsFor(tool, stepParams)) {
           try {
             const meta = await takeSnapshot(
@@ -701,6 +722,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           routerId: context.routerId,
           params: loggableParams(tool, stepParams),
           snapshotIds,
+          snapshotPaths: snapshots.taken,
           dryRun: stepDryRun,
         });
         const stepStartMs = Date.now();
@@ -716,13 +738,14 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
             phase: "success",
             durationMs: Date.now() - stepStartMs,
             autoRevert: result.structuredContent.autoRevert,
+            writtenPaths: snapshots.written,
           });
           results.push({
             stepIndex: i,
             tool: step.tool,
             status: "success",
             journalId: stepJournalId,
-            rollbackable: !stepDryRun && snapshotIds.length > 0,
+            rollbackable: !stepDryRun && restorablePaths(snapshots).length > 0,
             result: result.content,
             ...(result.structuredContent.autoRevert === undefined
               ? {}
@@ -739,6 +762,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
             outcome: error.code,
             durationMs: Date.now() - stepStartMs,
             autoRevert: error.details?.autoRevert,
+            writtenPaths: snapshots.written,
           });
           log.error({ err: error, tool: step.tool, step: i }, "apply_plan step failed");
           return {
@@ -783,10 +807,9 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
   function findJournalEntry(
     journalPath: string,
     journalId: string,
-  ): { snapshotIds: string[]; dryRun: boolean } {
-    const entry = readJournalEntries(journalPath).find(
-      (e) => e.id === journalId && e.phase === "attempt",
-    );
+  ): { snapshotIds: string[]; dryRun: boolean; writtenPaths?: string[] } {
+    const entries = readJournalEntries(journalPath);
+    const entry = entries.find((e) => e.id === journalId && e.phase === "attempt");
     if (!entry) {
       throw new MikroMCPError({
         category: ErrorCategory.NOT_FOUND,
@@ -802,6 +825,9 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
     return {
       snapshotIds: (entry.snapshotIds as string[]) ?? [],
       dryRun: journalEntryWasDryRun(entry),
+      writtenPaths: writtenPathsOf(
+        entries.find((e) => e.id === journalId && e.phase !== "attempt"),
+      ),
     };
   }
 
@@ -809,7 +835,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
     name: "rollback_change",
     title: "Rollback Change",
     description:
-      "Restore device state to before a write, identified by its journal ID. RouterOS: reads the before-snapshot, diffs against live state, and applies the reverse. SwOS: re-POSTs the exact pre-write '.b' blob. Use dryRun=true to preview. Requires MIKROMCP_DATA_DIR (defaults to data/).",
+      "Restore device state to before a write, identified by its journal ID. RouterOS: reads the before-snapshot, diffs against live state, and applies the reverse. SwOS: re-POSTs the exact pre-write '.b' blob of each endpoint the call wrote, and no other; a setting changed since on one of those endpoints is reverted too. Use dryRun=true to preview. Requires MIKROMCP_DATA_DIR (defaults to data/).",
     inputSchema: rollbackChangeInputSchema,
     annotations: {
       readOnlyHint: false,
@@ -825,10 +851,11 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
 
       log.info({ routerId: context.routerId, journalId: parsed.journalId }, "Rolling back change");
 
-      const { snapshotIds, dryRun: entryWasDryRun } = findJournalEntry(
-        journalPath,
-        parsed.journalId,
-      );
+      const {
+        snapshotIds,
+        dryRun: entryWasDryRun,
+        writtenPaths,
+      } = findJournalEntry(journalPath, parsed.journalId);
 
       // A dry run changed nothing, but its snapshot is real: restoring it would
       // undo whatever was written after the preview.
@@ -839,6 +866,13 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
         };
       }
 
+      if (writtenPaths?.length === 0) {
+        return {
+          content: `Journal entry "${parsed.journalId}" wrote nothing, so there is nothing to roll back.`,
+          structuredContent: { action: "nothing_written", journalId: parsed.journalId },
+        };
+      }
+
       if (snapshotIds.length === 0) {
         return {
           content: `Journal entry "${parsed.journalId}" has no associated snapshots — cannot rollback automatically.`,
@@ -846,11 +880,20 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
         };
       }
 
-      const snapshots = await Promise.all(
+      const stored = await Promise.all(
         snapshotIds.map((snapshotId) =>
           loadSnapshot(`${snapshotDir}/${context.routerId}/${snapshotId}.json`),
         ),
       );
+
+      // Restoring a path the write never touched would only undo changes made since.
+      const snapshots = writtenPaths ? stored.filter((s) => writtenPaths.includes(s.path)) : stored;
+      if (snapshots.length === 0) {
+        return {
+          content: `Journal entry "${parsed.journalId}" has no snapshot of what it wrote (${writtenPaths?.join(", ")}) — cannot rollback automatically.`,
+          structuredContent: { action: "no_snapshot", journalId: parsed.journalId },
+        };
+      }
 
       const swosSnapshots = snapshots.filter((s) => s.blob !== undefined);
       if (swosSnapshots.length > 0) {
@@ -860,9 +903,9 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
       const restorePlans = [];
       const planLines: string[] = [];
 
-      for (const stored of snapshots) {
-        const current = await context.routerClient.get<RouterOSRecord>(stored.path, {});
-        const plan = computeRestorePlan(stored.path, stored.records, current);
+      for (const snapshot of snapshots) {
+        const current = await context.routerClient.get<RouterOSRecord>(snapshot.path, {});
+        const plan = computeRestorePlan(snapshot.path, snapshot.records, current);
         restorePlans.push(plan);
         planLines.push(describeRestorePlan(plan, current));
       }

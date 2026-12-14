@@ -28,6 +28,7 @@ describe("recordAttempt", () => {
       routerId: "edge-01",
       params: { action: "add", dstAddress: "10.0.0.0/8" },
       snapshotIds: ["snap-abc"],
+      snapshotPaths: ["ip/route"],
     });
     expect(id).toBe("journal-id-1");
   });
@@ -41,6 +42,7 @@ describe("recordAttempt", () => {
       routerId: "edge-01",
       params: { action: "add" },
       snapshotIds: [],
+      snapshotPaths: [],
     });
     await vi.waitFor(() => {
       expect(fsp.appendFile).toHaveBeenCalledOnce();
@@ -61,6 +63,7 @@ describe("recordAttempt", () => {
       routerId: "edge-01",
       params: { action: "add", password: "secret" },
       snapshotIds: [],
+      snapshotPaths: [],
     });
     await vi.waitFor(() => {
       expect(fsp.appendFile).toHaveBeenCalledOnce();
@@ -78,6 +81,7 @@ describe("recordAttempt", () => {
       routerId: "sw-01",
       params: {},
       snapshotIds: ["snap-1"],
+      snapshotPaths: ["ip/route"],
     };
     recordAttempt({ ...base, dryRun: true });
     recordAttempt({ ...base, dryRun: false });

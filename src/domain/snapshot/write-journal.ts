@@ -16,6 +16,8 @@ interface AttemptArgs {
   routerId: string;
   params: Record<string, unknown>;
   snapshotIds: string[];
+  /** The path of each snapshot, so a reader can tell what is restorable without loading them. */
+  snapshotPaths: string[];
   /** The effective dryRun, schema defaults applied — params alone can't tell. */
   dryRun?: boolean;
 }
@@ -28,6 +30,8 @@ interface OutcomeArgs {
   outcome?: string;
   /** The auto-revert job that guarded the write, when one did (see `auto-revert.ts`). */
   autoRevert?: unknown;
+  /** The paths the write touched, when the tool snapshots more than it writes. */
+  writtenPaths?: string[];
 }
 
 async function appendLine(filePath: string, obj: Record<string, unknown>): Promise<void> {
@@ -50,6 +54,7 @@ export function recordAttempt(args: AttemptArgs): string {
     routerId: args.routerId,
     params: redactParams(args.params),
     snapshotIds: args.snapshotIds,
+    snapshotPaths: args.snapshotPaths,
     ...(args.dryRun ? { dryRun: true } : {}),
     phase: "attempt",
   });
@@ -178,5 +183,6 @@ export function recordOutcome(args: OutcomeArgs): void {
     outcome: args.outcome,
     durationMs: args.durationMs,
     ...(args.autoRevert === undefined ? {} : { autoRevert: args.autoRevert }),
+    ...(args.writtenPaths === undefined ? {} : { writtenPaths: args.writtenPaths }),
   });
 }

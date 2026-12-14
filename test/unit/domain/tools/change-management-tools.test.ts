@@ -810,6 +810,55 @@ describe("rollback_change", () => {
   });
 });
 
+describe("rollback_change of a write that snapshotted more than it wrote", () => {
+  const SNAPSHOTS: Record<string, { path: string; blob: string }> = {
+    "s-lacp": { path: "lacp.b", blob: "{mode:[0x01]}" },
+    "s-sys": { path: "sys.b", blob: "{id:'61'}" },
+  };
+
+  async function rollback(writtenPaths?: string[], snapshotIds = ["s-lacp", "s-sys"]) {
+    const lines = [
+      { id: "j-1", ts: "2026-12-14T10:00:00Z", snapshotIds, params: {}, phase: "attempt" },
+      { id: "j-1", ts: "2026-12-14T10:00:01Z", phase: "failure", writtenPaths },
+    ];
+    (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      lines.map((l) => JSON.stringify(l)).join("\n"),
+    );
+    for (const id of snapshotIds) {
+      if (writtenPaths?.length === 0) break;
+      (nodeFsp.readFile as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+        JSON.stringify({ id, routerId: "edge-01", ts: "", records: [], ...SNAPSHOTS[id] }),
+      );
+    }
+    const postRaw = vi.fn(async (_endpoint: string, _blob: string) => "");
+    const tool = createChangeManagementTools([]).find((t) => t.name === "rollback_change")!;
+    const result = await tool.handler({ routerId: "edge-01", journalId: "j-1" }, {
+      ...makeContext(),
+      swosClient: { postRaw, getRaw: vi.fn() },
+    } as unknown as ToolContext);
+    return {
+      posted: postRaw.mock.calls.map((c) => c[0]),
+      action: (result.structuredContent as { action: string }).action,
+    };
+  }
+
+  it("restores only the endpoints that were written", async () => {
+    expect(await rollback(["lacp.b"])).toEqual({ posted: ["lacp.b"], action: "rolled_back" });
+  });
+
+  it("restores every snapshot when the entry does not say what was written", async () => {
+    expect(await rollback()).toEqual({ posted: ["lacp.b", "sys.b"], action: "rolled_back" });
+  });
+
+  it("restores nothing when nothing was written", async () => {
+    expect(await rollback([])).toEqual({ posted: [], action: "nothing_written" });
+  });
+
+  it("restores nothing when the written endpoint has no snapshot", async () => {
+    expect(await rollback(["lacp.b"], ["s-sys"])).toEqual({ posted: [], action: "no_snapshot" });
+  });
+});
+
 describe("list_journal", () => {
   const ATTEMPT_A = JSON.stringify({
     id: "j-a",
@@ -906,6 +955,25 @@ describe("list_journal", () => {
     expect(longLine).not.toContain("routerId");
     expect(longLine).toMatch(/…$/);
   });
+
+  it.each([
+    ["the written endpoint was snapshotted", ["lacp.b", "sys.b"], ["lacp.b"], true],
+    ["only an untouched endpoint was snapshotted", ["sys.b"], ["lacp.b"], false],
+    ["nothing was written", ["lacp.b", "sys.b"], [], false],
+    ["the entry does not say what was written", ["sys.b"], undefined, true],
+  ])(
+    "rollbackable when %s: %s / %s → %s",
+    async (_label, snapshotPaths, writtenPaths, expected) => {
+      const attempt = JSON.stringify({ ...JSON.parse(ATTEMPT_A), snapshotPaths });
+      const outcome = JSON.stringify({ ...JSON.parse(SUCCESS_A), writtenPaths });
+      (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+        `${attempt}\n${outcome}\n`,
+      );
+      const result = await makeTool().handler({}, makeContext());
+      const [entry] = result.structuredContent.entries as Array<Record<string, unknown>>;
+      expect(entry.rollbackable).toBe(expected);
+    },
+  );
 
   it("flags dry-run entries as not rollbackable even with snapshots", async () => {
     const dryAttempt = JSON.stringify({ ...JSON.parse(ATTEMPT_A), dryRun: true });

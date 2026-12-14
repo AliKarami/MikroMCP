@@ -10,7 +10,12 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+### Changed
+- `apply_swos_config` previews management changes (address, allow-from) in a dry run without `includeManagement`, with a warning that a real apply needs it, as `write_swos_blob` already did. The real apply is still refused without the flag ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+
 ### Fixed
+- `rollback_change` of an `apply_swos_config` restores only the endpoints that apply wrote. It used to re-post all six, so undoing a LAG change also rewrote the port and system settings and undid any change made to them since. Journal entries from earlier versions do not record what was written and still restore every snapshotted endpoint ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+- The `apply_swos_config` warning for a link aggregation change says the port may stop forwarding, not that it does ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 - `get_swos_status` no longer reports an SFP module without temperature data as `4294901632°C` on full SwOS. The switch sends the value as 32 bits and it was decoded as 16; a missing reading (-128) is now left out of the summary on SwOS and SwOS Lite ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 - `get_swos_status` lists all four fans of switches that have them, such as the CRS312-4C+8XG; only the first two were shown ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 - Docs: the Windows DPAPI `passwordCommand` recipe works when the server is started from PowerShell 7, and a missing password file is now an error instead of an empty password. The Configuration page also says when the SecretManagement recipe cannot find `Get-Secret` ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).

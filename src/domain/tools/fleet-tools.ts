@@ -1,6 +1,11 @@
 import { z } from "zod";
-import type { ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
-import { isEffectiveDryRun, loggableParams, snapshotPathsFor } from "./tool-definition.js";
+import type { SnapshotRecord, ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
+import {
+  isEffectiveDryRun,
+  loggableParams,
+  restorablePaths,
+  snapshotPathsFor,
+} from "./tool-definition.js";
 import { routerId } from "./schema-fields.js";
 import { compactFields, withDryRunDiff } from "./pagination.js";
 import type { RouterOSRecord, RouterConfig } from "../../types.js";
@@ -437,6 +442,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
   async function runForRouter(router: RouterConfig): Promise<BulkResult> {
     const start = Date.now();
     let journalId: string | undefined;
+    const snapshots: SnapshotRecord = { taken: [], failed: [] };
     const loggedParams = loggableParams(targetTool, { ...input.params, routerId: router.id });
     try {
       checkAuthz(context.identity, input.toolName, router.id);
@@ -455,7 +461,6 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
       const toolParams = { ...input.params, routerId: router.id };
 
       const snapshotIds: string[] = [];
-      const snapshots = { taken: [] as string[], failed: [] as string[] };
       if (isWrite) {
         for (const path of snapshotPathsFor(targetTool, toolParams as Record<string, unknown>)) {
           try {
@@ -487,6 +492,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           routerId: router.id,
           params: loggedParams,
           snapshotIds,
+          snapshotPaths: snapshots.taken,
           dryRun,
         });
       }
@@ -507,6 +513,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           journalId,
           phase: "success",
           durationMs: elapsed,
+          writtenPaths: snapshots.written,
         });
       }
       if (req.audit) {
@@ -527,7 +534,8 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
         );
       }
       // As for a single write: only a real write with a snapshot has something to restore.
-      const rollbackId = journalId && !dryRun && snapshotIds.length > 0 ? journalId : undefined;
+      const rollbackId =
+        journalId && !dryRun && restorablePaths(snapshots).length > 0 ? journalId : undefined;
       return {
         routerId: router.id,
         status: "ok",
@@ -546,6 +554,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           phase: "failure",
           outcome: message,
           durationMs: elapsed,
+          writtenPaths: snapshots.written,
         });
       }
       if (req.audit) {
