@@ -11,6 +11,8 @@ Each release section covers changes **since the previous release only**.
 ## [Unreleased]
 
 ### Fixed
+- `get_swos_status` no longer reports an SFP module without temperature data as `4294901632°C` on full SwOS. The switch sends the value as 32 bits and it was decoded as 16; a missing reading (-128) is now left out of the summary on SwOS and SwOS Lite ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+- `get_swos_status` lists all four fans of switches that have them, such as the CRS312-4C+8XG; only the first two were shown ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 - Docs: the Windows DPAPI `passwordCommand` recipe works when the server is started from PowerShell 7, and a missing password file is now an error instead of an empty password. The Configuration page also says when the SecretManagement recipe cannot find `Get-Secret` ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
 
 ## [1.21.0] - 2026-12-10
