@@ -240,12 +240,19 @@ Recipes, one per store. Each stores the password once by hand and then reads it:
 
 | Store | Store the password once | `passwordCommand` |
 |---|---|---|
-| Windows DPAPI file (readable only by your Windows account on that machine) | `Read-Host -AsSecureString \| ConvertFrom-SecureString \| Set-Content $HOME\.mikromcp\switch-01.pw` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Net.NetworkCredential]::new('', (Get-Content $HOME\\.mikromcp\\switch-01.pw \| ConvertTo-SecureString)).Password"]` |
+| Windows DPAPI file (readable only by your Windows account on that machine) | `Read-Host -AsSecureString \| ConvertFrom-SecureString \| Set-Content $HOME\.mikromcp\switch-01.pw` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; Import-Module $PSHOME\\Modules\\Microsoft.PowerShell.Security; [Net.NetworkCredential]::new('', (Get-Content $HOME\\.mikromcp\\switch-01.pw \| ConvertTo-SecureString)).Password"]` |
 | Windows, a credential saved with `Export-Clixml` | `Get-Credential admin \| Export-Clixml $HOME\.mikromcp\switch-01.xml` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Import-Clixml $HOME\\.mikromcp\\switch-01.xml).GetNetworkCredential().Password"]` |
 | Windows SecretManagement (any registered vault; a SecretStore vault must be set not to ask for its password) | `Set-Secret mikromcp-switch-01` | `["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-Secret mikromcp-switch-01 -AsPlainText"]` |
 | macOS Keychain | `security add-generic-password -s mikromcp -a switch-01 -w` | `["security", "find-generic-password", "-s", "mikromcp", "-a", "switch-01", "-w"]` |
 | Linux Secret Service (GNOME Keyring, KWallet) | `secret-tool store --label="MikroMCP switch-01" service mikromcp device switch-01` | `["secret-tool", "lookup", "service", "mikromcp", "device", "switch-01"]` |
 | `pass` | `pass insert mikromcp/switch-01` | `["pass", "show", "mikromcp/switch-01"]` |
+
+In the DPAPI recipe, `$ErrorActionPreference='Stop'` makes a missing file an error; without it the command prints nothing and exits 0, which counts as an empty password.
+
+On Windows, `powershell` is Windows PowerShell 5.1, and it inherits the module path of the program that started the server. When that is PowerShell 7:
+
+- `ConvertTo-SecureString` fails to load unless its module is imported by path, which is why the DPAPI recipe has the `Import-Module`.
+- `Get-Secret` is not found if SecretManagement was installed for the current user from Windows PowerShell 5.1. Start the server from something other than PowerShell 7 (an MCP client's own configuration, `cmd` or Windows PowerShell), and check with `mikromcp doctor` from the same place.
 
 The keychain stores need an unlocked login session: a server started at boot as a service, before anyone logs in, cannot read them. `pass` prints the whole entry, so keep the password alone on its first and only line.
 

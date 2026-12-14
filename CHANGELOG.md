@@ -10,6 +10,9 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+### Fixed
+- Docs: the Windows DPAPI `passwordCommand` recipe works when the server is started from PowerShell 7, and a missing password file is now an error instead of an empty password. The Configuration page also says when the SecretManagement recipe cannot find `Get-Secret` ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
+
 ## [1.21.0] - 2026-12-10
 
 Device passwords no longer have to sit in a plain-text `.env`. With `credentials.source: command`, MikroMCP runs a command you choose and uses what it prints, so a password can stay in the Windows DPAPI or SecretManagement store, the macOS Keychain, libsecret, or a password manager ([#192](https://github.com/AliKarami/MikroMCP/issues/192)). Existing `source: env` configurations are unchanged.
