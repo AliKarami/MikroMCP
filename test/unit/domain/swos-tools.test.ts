@@ -12,6 +12,8 @@ import { HttpError } from "../../../src/adapter/rest-client.js";
 
 const FIXTURES = join(import.meta.dirname, "../../fixtures/swos");
 const FULL_FIXTURES = join(import.meta.dirname, "../../fixtures/swos-full");
+const CRS312 = join(import.meta.dirname, "../../fixtures/swos-full-crs312");
+const CRS305 = join(import.meta.dirname, "../../fixtures/swos-full-crs305");
 const blob = (name: string, dir = FIXTURES) => readFileSync(join(dir, name), "utf8").trim();
 
 const [listTool, statusTool, getTool, writeTool] = swosTools;
@@ -303,6 +305,37 @@ describe("swosTools", () => {
       expect(absent).toContain("Temperature: CPU 42°C");
       expect(absent).not.toMatch(/board|PHY/);
       expect(await status("0x0000001e")).toMatch(/Temperature: CPU 42°C, board 1 30°C$/m);
+    });
+
+    it("lists every fan that is spinning (CRS312 capture)", async () => {
+      const result = await statusTool.handler(
+        { routerId: "switch-01", include: ["sys.b"] },
+        makeContext(makeSwosClient({}, CRS312)),
+      );
+      const sys = decodeEndpoint("sys.b", blob("sys.b", CRS312)) as Record<string, unknown>;
+      const rpm = [sys.fan_1, sys.fan_2, sys.fan_3, sys.fan_4];
+      expect(rpm.every((f) => typeof f === "number" && f > 0)).toBe(true);
+      expect(result.content).toContain(`Fans: ${rpm.map((f) => `${String(f)} RPM`).join(", ")}`);
+    });
+
+    it("decodes 32-bit SFP temperatures and leaves out a missing reading (CRS305 capture)", async () => {
+      const sfp = decodeEndpoint("sfp.b", blob("sfp.b", CRS305)) as Record<string, unknown>;
+      expect(sfp.temperature).toEqual([-128, 41, -128, -128]);
+      const result = await statusTool.handler(
+        { routerId: "switch-01", include: ["sfp.b"] },
+        makeContext(makeSwosClient({}, CRS305)),
+      );
+      expect(result.content).toMatch(/sfp2: Wiitek SFP-10G-T sn=\S+ 41°C$/m);
+      expect(result.content.match(/°C/g)).toHaveLength(1);
+    });
+
+    it("leaves out a missing SFP temperature on SwOS Lite", async () => {
+      const result = await statusTool.handler(
+        { routerId: "switch-01", include: ["sfp.b"] },
+        makeContext(makeSwosClient()),
+      );
+      expect(result.content).toMatch(/sfp2: .* 43°C$/m);
+      expect(result.content).not.toContain("-128");
     });
 
     it("says so when no SFP cage holds a module", async () => {

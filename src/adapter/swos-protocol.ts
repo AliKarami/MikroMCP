@@ -796,12 +796,13 @@ const SFP: Endpoint = {
       note: "firmware-specific raw value (85000 on the populated cage); purpose unconfirmed",
     }),
     // Signed like sys.b cpu_temp. A cage with no DOM (passive copper DAC)
-    // reports 0xff80 -> -128, which reads as "no reading" rather than 65408.
+    // reports -128: 0xff80 on SwOS Lite, 0xffffff80 on full SwOS.
     f("temperature", { swos: "tmp", swos_lite: "i08" }, Kind.INT, {
       perPort: true,
       signed: true,
       bits: 16,
       note: "deg C; -128 = no DOM data (e.g. passive DAC)",
+      profiles: { swos: { bits: 32 } },
     }),
     f("voltage", { swos: "vcc", swos_lite: "i09" }, Kind.INT, {
       perPort: true,
