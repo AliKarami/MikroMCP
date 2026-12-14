@@ -219,6 +219,9 @@ describe("executeToolCall", () => {
         expect(vi.mocked(recordOutcome)).toHaveBeenLastCalledWith(
           expect.objectContaining({ writtenPaths: ["lacp.b"] }),
         );
+        expect(vi.mocked(recordAttempt)).toHaveBeenLastCalledWith(
+          expect.objectContaining({ snapshotPaths: ["lacp.b", "sys.b"] }),
+        );
 
         const nothing = await run([]);
         expect(rollbackOf(nothing)).toMatchObject({ available: false, reason: "NOTHING_WRITTEN" });

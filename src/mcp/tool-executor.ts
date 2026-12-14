@@ -318,6 +318,7 @@ export async function executeToolCall(
           routerId,
           params: journalArgs,
           snapshotIds,
+          snapshotPaths: snapshots.taken,
           dryRun,
         });
       }

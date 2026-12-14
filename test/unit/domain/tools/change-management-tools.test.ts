@@ -956,6 +956,25 @@ describe("list_journal", () => {
     expect(longLine).toMatch(/…$/);
   });
 
+  it.each([
+    ["the written endpoint was snapshotted", ["lacp.b", "sys.b"], ["lacp.b"], true],
+    ["only an untouched endpoint was snapshotted", ["sys.b"], ["lacp.b"], false],
+    ["nothing was written", ["lacp.b", "sys.b"], [], false],
+    ["the entry does not say what was written", ["sys.b"], undefined, true],
+  ])(
+    "rollbackable when %s: %s / %s → %s",
+    async (_label, snapshotPaths, writtenPaths, expected) => {
+      const attempt = JSON.stringify({ ...JSON.parse(ATTEMPT_A), snapshotPaths });
+      const outcome = JSON.stringify({ ...JSON.parse(SUCCESS_A), writtenPaths });
+      (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+        `${attempt}\n${outcome}\n`,
+      );
+      const result = await makeTool().handler({}, makeContext());
+      const [entry] = result.structuredContent.entries as Array<Record<string, unknown>>;
+      expect(entry.rollbackable).toBe(expected);
+    },
+  );
+
   it("flags dry-run entries as not rollbackable even with snapshots", async () => {
     const dryAttempt = JSON.stringify({ ...JSON.parse(ATTEMPT_A), dryRun: true });
     (nodeFs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValueOnce(`${dryAttempt}\n`);

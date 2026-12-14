@@ -77,6 +77,17 @@ function writtenPathsOf(entry: Record<string, unknown> | undefined): string[] | 
 }
 
 /**
+ * Whether a snapshot of the attempt covers something it wrote. Entries that do
+ * not record the written or the snapshotted paths are taken to be covered.
+ */
+function coversAWrite(attempt: Record<string, unknown>, written: string[] | undefined): boolean {
+  if (!written) return true;
+  if (!Array.isArray(attempt.snapshotPaths)) return written.length > 0;
+  const taken = attempt.snapshotPaths as string[];
+  return restorablePaths({ taken, failed: [], written }).length > 0;
+}
+
+/**
  * Whether a journal attempt was a dry run. The executor records the effective
  * value (schema defaults applied); entries written before that carry it only in
  * params, when the caller passed it explicitly.
@@ -164,7 +175,7 @@ const listJournalTool: ToolDefinition = {
           params: a.params ?? {},
           snapshotIds,
           dryRun,
-          rollbackable: !dryRun && snapshotIds.length > 0 && outcome?.writtenPaths?.length !== 0,
+          rollbackable: !dryRun && snapshotIds.length > 0 && coversAWrite(a, outcome?.writtenPaths),
           status: outcome ? outcome.phase : "unknown",
           outcomeCode: outcome?.outcome,
           durationMs: outcome?.durationMs,
@@ -711,6 +722,7 @@ export function createChangeManagementTools(baseTools: ToolDefinition[]): ToolDe
           routerId: context.routerId,
           params: loggableParams(tool, stepParams),
           snapshotIds,
+          snapshotPaths: snapshots.taken,
           dryRun: stepDryRun,
         });
         const stepStartMs = Date.now();

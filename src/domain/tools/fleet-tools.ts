@@ -492,6 +492,7 @@ async function fanOut(req: FanOutRequest): Promise<ToolResult> {
           routerId: router.id,
           params: loggedParams,
           snapshotIds,
+          snapshotPaths: snapshots.taken,
           dryRun,
         });
       }

@@ -16,6 +16,8 @@ interface AttemptArgs {
   routerId: string;
   params: Record<string, unknown>;
   snapshotIds: string[];
+  /** The path of each snapshot, so a reader can tell what is restorable without loading them. */
+  snapshotPaths: string[];
   /** The effective dryRun, schema defaults applied — params alone can't tell. */
   dryRun?: boolean;
 }
@@ -52,6 +54,7 @@ export function recordAttempt(args: AttemptArgs): string {
     routerId: args.routerId,
     params: redactParams(args.params),
     snapshotIds: args.snapshotIds,
+    snapshotPaths: args.snapshotPaths,
     ...(args.dryRun ? { dryRun: true } : {}),
     phase: "attempt",
   });
