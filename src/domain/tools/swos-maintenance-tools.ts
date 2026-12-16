@@ -3,8 +3,9 @@
 //
 // These drive the same endpoints as the web UI's System and Upgrade tabs:
 //   * GET  /backup.swb               -> the switch's own (opaque) backup file
-//   * POST /backup.swb  field "file" -> restore it; the switch reboots
-//   * POST /pboot "*", then POST /upgrade field "blob" -> flash firmware
+//   * POST /backup.swb  field "file" -> restore it, then POST /reboot "*"
+//   * POST /pboot "*", then POST /upgrade field "blob" -> flash firmware,
+//     then POST /reboot "*" to start it
 // Local files live in <dataDir>/swos/ and are named, never given as paths, so
 // a remote MCP client cannot point the server at an arbitrary file.
 // ---------------------------------------------------------------------------
@@ -13,11 +14,13 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ToolDefinition, ToolContext, ToolResult } from "./tool-definition.js";
 import { routerId } from "./schema-fields.js";
 import { toolError } from "./tool-definition.js";
 import { createLogger } from "../../observability/logger.js";
 import { MikroMCPError, ErrorCategory } from "../errors/error-types.js";
+import { HttpError } from "../../adapter/rest-client.js";
 import { requireSwosClient } from "./swos-tools.js";
 import type { SwosClient } from "../../adapter/swos-client.js";
 import { MAX_SWOS_PASSWORD_LENGTH } from "../../adapter/swos-protocol.js";
@@ -31,6 +34,9 @@ const FIRMWARE_MAX_BYTES = 8 * 1024 * 1024;
 /** Flashing can take a while before the switch answers the upload. */
 const UPGRADE_TIMEOUT_MS = 120_000;
 const RESTORE_TIMEOUT_MS = 60_000;
+/** A switch is back 4 to 6 seconds after the reboot; many MCP clients give a call 60 s in all. */
+const REBOOT_WAIT_MS = 40_000;
+const REBOOT_POLL_MS = 2_000;
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const fileName = z
@@ -66,9 +72,8 @@ function swosError(
 }
 
 /**
- * The switch reboots right after a restore or firmware upload, often before it
- * answers the POST. A timeout or a dropped connection at that point means "sent,
- * outcome unknown", not "failed".
+ * A timeout or a dropped connection during a restore or firmware upload means
+ * "sent, outcome unknown", not "failed": the switch may have taken the file.
  */
 function lostToReboot(err: unknown): boolean {
   if (err instanceof MikroMCPError) return err.category === ErrorCategory.ROUTER_TIMEOUT;
@@ -178,6 +183,43 @@ interface SwitchIdentity {
 async function identify(client: SwosClient): Promise<SwitchIdentity> {
   const sys = (await client.get("sys.b")) as Record<string, unknown>;
   return { model: String(sys.model ?? "unknown"), version: String(sys.version ?? "unknown") };
+}
+
+/**
+ * The switch does not act on an uploaded image or backup until it restarts; the
+ * web UI sends this request after both. Only an HTTP refusal is an error: a
+ * switch that is already going down often does not answer.
+ */
+async function reboot(client: SwosClient, uploaded: string): Promise<void> {
+  try {
+    await client.postRaw("reboot", "*");
+  } catch (err) {
+    if (!(err instanceof HttpError)) return;
+    throw swosError(
+      ErrorCategory.INTERNAL,
+      "SWOS_REBOOT_REFUSED",
+      `The switch accepted ${uploaded} but refused the reboot that puts it into effect (HTTP ${err.statusCode}).`,
+      "Reboot the switch from its web UI, then check it with get_swos_status.",
+      { uploaded, status: err.statusCode },
+    );
+  }
+}
+
+/** The version last read after a reboot: `target` as soon as it runs, undefined if the switch never answered. */
+async function versionAfterReboot(client: SwosClient, target: string): Promise<string | undefined> {
+  const deadline = Date.now() + REBOOT_WAIT_MS;
+  let running: string | undefined;
+  while (Date.now() < deadline) {
+    await delay(REBOOT_POLL_MS);
+    try {
+      running = (await identify(client)).version;
+      if (running === target) break;
+    } catch {
+      // An answer before this came from the old firmware, on its way down.
+      running = undefined;
+    }
+  }
+  return running;
 }
 
 /**
@@ -476,12 +518,13 @@ const restoreSwosBackupTool: ToolDefinition = {
         if (!lostToReboot(err)) throw err;
         return {
           content:
-            `Sent ${parsed.file} to ${context.routerId}, but the switch dropped the connection before confirming; it is probably rebooting into the restored configuration.` +
+            `Sent ${parsed.file} to ${context.routerId}, but the switch did not confirm it, so whether the restore took effect is unknown. No reboot was requested.` +
             (safetyCopy ? ` Its previous configuration was saved as ${safetyCopy}.` : "") +
-            " Check it with get_swos_status once it answers again.",
+            " Check its configuration; if it is unchanged, restore again.",
           structuredContent: { ...facts, action: "sent_unconfirmed", dryRun: false, safetyCopy },
         };
       }
+      await reboot(client, parsed.file);
       log.info({ routerId: context.routerId, file: parsed.file }, "SwOS backup restored");
       return {
         content:
@@ -561,7 +604,7 @@ const upgradeSwosFirmwareTool: ToolDefinition = {
   name: "upgrade_swos_firmware",
   title: "Upgrade SwOS Firmware",
   description:
-    "Upgrade a SwOS switch's firmware the way the web UI's Upgrade tab does. Resolves the latest stable version for the model from MikroTik's download server (or takes `version`), downloads swos-<board>-<version>.bin over HTTPS into the server's SwOS folder (or uses `file`), checks it, then flashes it; the switch reboots. Refuses release candidates unless allowPrerelease is true. A switch still on its preinstalled backup firmware (a version ending in 'p', which cannot save configuration) counts as needing the upgrade. dryRun defaults to true.",
+    "Upgrade a SwOS switch's firmware the way the web UI's Upgrade tab does. Resolves the latest stable version for the model from MikroTik's download server (or takes `version`), downloads swos-<board>-<version>.bin over HTTPS into the server's SwOS folder (or uses `file`), checks it, flashes it, reboots the switch and waits for it to come back. Reports `upgraded` only when the switch runs the target version; otherwise `sent_unconfirmed`, with the version it last reported. Refuses release candidates unless allowPrerelease is true. A switch still on its preinstalled backup firmware (a version ending in 'p', which cannot save configuration) counts as needing the upgrade. dryRun defaults to true.",
   inputSchema: upgradeSchema,
   annotations: {
     readOnlyHint: false,
@@ -711,17 +754,33 @@ const upgradeSwosFirmwareTool: ToolDefinition = {
         if (!lostToReboot(err)) throw err;
         return {
           content:
-            `Sent ${file} to ${context.routerId}, but the switch dropped the connection before confirming; it is probably flashing and rebooting. ` +
-            `Check that get_swos_status reports SwOS ${target} once it answers again.`,
+            `Sent ${file} to ${context.routerId}, but the switch did not confirm the upload. No reboot was requested, because it may still be writing the image. ` +
+            `Wait a few minutes, then check the version with get_swos_status; if it is not ${target}, run the upgrade again.`,
           structuredContent: { ...facts, action: "sent_unconfirmed", dryRun: false },
         };
       }
-      log.info({ routerId: context.routerId, file, target }, "SwOS firmware uploaded");
+      await reboot(client, file);
+      const runningVersion = await versionAfterReboot(client, target);
+      log.info({ routerId: context.routerId, file, target, runningVersion }, "SwOS firmware sent");
+      if (runningVersion !== target) {
+        return {
+          content:
+            `Uploaded ${file} to ${context.routerId} and requested a reboot, but ` +
+            (runningVersion === undefined
+              ? "the switch has not answered since. "
+              : `the switch still reports SwOS ${runningVersion}. `) +
+            `Check with get_swos_status whether it runs SwOS ${target}.`,
+          structuredContent: {
+            ...facts,
+            action: "sent_unconfirmed",
+            dryRun: false,
+            runningVersion,
+          },
+        };
+      }
       return {
-        content:
-          `Uploaded ${file} to ${context.routerId}; the switch flashes it and reboots. ` +
-          `Check that get_swos_status reports SwOS ${target} once it answers again.`,
-        structuredContent: { ...facts, action: "upgraded", dryRun: false },
+        content: `Upgraded ${context.routerId} (${model}) from SwOS ${current} to ${target}; it has rebooted and runs the new version.`,
+        structuredContent: { ...facts, action: "upgraded", dryRun: false, runningVersion },
       };
     } catch (err) {
       throw toolError(err, context, "upgrade_swos_firmware");

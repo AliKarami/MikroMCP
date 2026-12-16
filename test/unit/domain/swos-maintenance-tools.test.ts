@@ -8,7 +8,15 @@ import {
 } from "../../../src/domain/tools/swos-maintenance-tools.js";
 import type { ToolContext } from "../../../src/domain/tools/tool-definition.js";
 import type { SwosClient } from "../../../src/adapter/swos-client.js";
+import { HttpError } from "../../../src/adapter/rest-client.js";
 import { decodeEndpoint, parseWireBlob } from "../../../src/adapter/swos-protocol.js";
+
+// The wait between status reads moves the (faked) clock instead of taking real time.
+vi.mock("node:timers/promises", () => ({
+  setTimeout: vi.fn(async (ms: number) => {
+    vi.setSystemTime(Date.now() + ms);
+  }),
+}));
 
 const FULL = join(import.meta.dirname, "../../fixtures/swos-full");
 const [saveTool, restoreTool, upgradeTool, passwordTool] = swosMaintenanceTools;
@@ -20,16 +28,18 @@ function sysBlob(version: string): string {
     .replace(`ver:'${hex("2.19")}'`, `ver:'${hex(version)}'`);
 }
 
-function makeSwitch(opts: { version?: string; backup?: Buffer } = {}) {
+function makeSwitch(opts: { version?: string; afterReboot?: string; backup?: Buffer } = {}) {
+  let version = opts.version ?? "2.19";
   const uploads: { path: string; field: string; filename: string; data: Buffer }[] = [];
   const posts: { path: string; body: string }[] = [];
   const client = {
-    get: vi.fn(async (ep: string) => decodeEndpoint(ep, sysBlob(opts.version ?? "2.19"))),
-    readBlob: vi.fn(async () => parseWireBlob(sysBlob(opts.version ?? "2.19"))),
+    get: vi.fn(async (ep: string) => decodeEndpoint(ep, sysBlob(version))),
+    readBlob: vi.fn(async () => parseWireBlob(sysBlob(version))),
     changePassword: vi.fn(async () => undefined),
     getBinary: vi.fn(async () => opts.backup ?? Buffer.alloc(0)),
     postRaw: vi.fn(async (path: string, body: string) => {
       posts.push({ path, body });
+      if (path === "reboot") version = opts.afterReboot ?? version;
       return "";
     }),
     postMultipart: vi.fn(async (path: string, field: string, filename: string, data: Buffer) => {
@@ -70,10 +80,12 @@ function stubDownloads(latest = "2.19.1779965265", status = 200, firmware = FIRM
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   dataDir = mkdtempSync(join(tmpdir(), "mikromcp-swos-"));
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   rmSync(dataDir, { recursive: true, force: true });
 });
@@ -183,7 +195,7 @@ describe("swosMaintenanceTools", () => {
       }
     });
 
-    it("reports a restore the reboot cut short as sent, not failed", async () => {
+    it("reports a restore the switch did not confirm as sent, and does not reboot", async () => {
       place("golden.swb", Buffer.from("golden-backup"));
       const sw = makeSwitch({ backup: Buffer.from("current-config") });
       sw.client.postMultipart.mockRejectedValueOnce(
@@ -194,6 +206,7 @@ describe("swosMaintenanceTools", () => {
         makeContext(sw),
       );
       expect(result.structuredContent).toMatchObject({ action: "sent_unconfirmed" });
+      expect(sw.posts).toEqual([]);
       const copy = (result.structuredContent as { safetyCopy: string }).safetyCopy;
       expect(copy).toMatch(BACKUP_NAME);
       // The safety copy is a backup like any other, with its origin beside it.
@@ -250,6 +263,25 @@ describe("swosMaintenanceTools", () => {
           data: Buffer.from("golden-backup"),
         },
       ]);
+      expect(sw.posts).toEqual([{ path: "reboot", body: "*" }]);
+      expect(sw.client.postRaw.mock.invocationCallOrder[0]).toBeGreaterThan(
+        sw.client.postMultipart.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("names the safety copy when the switch refuses the reboot", async () => {
+      place("golden.swb", Buffer.from("golden-backup"));
+      const sw = makeSwitch({ backup: Buffer.from("current-config") });
+      sw.client.postRaw.mockRejectedValue(new HttpError(404, ""));
+      await expect(
+        restoreTool.handler(
+          { routerId: "switch-01", file: "golden.swb", dryRun: false },
+          makeContext(sw),
+        ),
+      ).rejects.toMatchObject({
+        code: "SWOS_REBOOT_REFUSED",
+        details: { safetyCopy: expect.stringMatching(BACKUP_NAME) },
+      });
     });
   });
 
@@ -397,21 +429,102 @@ describe("swosMaintenanceTools", () => {
       expect(sw.uploads).toEqual([]);
     });
 
-    it("prepares the boot area, then uploads the image as field 'blob'", async () => {
+    const flash = (sw: ReturnType<typeof makeSwitch>) =>
+      upgradeTool.handler({ routerId: "switch-01", dryRun: false }, makeContext(sw));
+
+    it("prepares the boot area, uploads the image as field 'blob', then reboots", async () => {
       stubDownloads();
-      const sw = makeSwitch({ version: "2.18" });
-      const result = await upgradeTool.handler(
-        { routerId: "switch-01", dryRun: false },
-        makeContext(sw),
-      );
-      expect((result.structuredContent as Record<string, unknown>).action).toBe("upgraded");
-      expect(sw.posts).toEqual([{ path: "pboot", body: "*" }]);
+      const sw = makeSwitch({ version: "2.18", afterReboot: "2.19" });
+      const result = await flash(sw);
+      expect(result.structuredContent).toMatchObject({
+        action: "upgraded",
+        currentVersion: "2.18",
+        runningVersion: "2.19",
+      });
+      expect(sw.posts).toEqual([
+        { path: "pboot", body: "*" },
+        { path: "reboot", body: "*" },
+      ]);
       expect(sw.uploads).toHaveLength(1);
       expect(sw.uploads[0]).toMatchObject({
         path: "upgrade",
         field: "blob",
         filename: "swos-css318g-2.19.bin",
       });
+      const uploadOrder = sw.client.postMultipart.mock.invocationCallOrder[0];
+      expect(sw.client.postRaw.mock.invocationCallOrder[0]).toBeLessThan(uploadOrder);
+      expect(sw.client.postRaw.mock.invocationCallOrder[1]).toBeGreaterThan(uploadOrder);
+    });
+
+    it("keeps waiting while the switch still answers with the old version or not at all", async () => {
+      stubDownloads();
+      const sw = makeSwitch({ version: "2.18", afterReboot: "2.19" });
+      const old = decodeEndpoint("sys.b", sysBlob("2.18"));
+      sw.client.get
+        .mockResolvedValueOnce(old)
+        .mockResolvedValueOnce(old)
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }));
+      const result = await flash(sw);
+      expect(result.structuredContent).toMatchObject({ action: "upgraded" });
+      expect(sw.client.get).toHaveBeenCalledTimes(4);
+    });
+
+    it("does not report an upgrade when the switch stays on the old version", async () => {
+      stubDownloads();
+      const result = await flash(makeSwitch({ version: "2.18" }));
+      expect(result.structuredContent).toMatchObject({
+        action: "sent_unconfirmed",
+        runningVersion: "2.18",
+      });
+      expect(result.content).toContain("still reports SwOS 2.18");
+    });
+
+    it("does not report an upgrade when the switch does not come back", async () => {
+      stubDownloads();
+      const sw = makeSwitch({ version: "2.18" });
+      sw.client.get
+        .mockResolvedValueOnce(decodeEndpoint("sys.b", sysBlob("2.18")))
+        .mockRejectedValue(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }));
+      const result = await flash(sw);
+      expect(result.structuredContent).toMatchObject({ action: "sent_unconfirmed" });
+      expect(result.structuredContent).not.toHaveProperty("runningVersion", "2.18");
+      expect(result.content).toContain("has not answered");
+    });
+
+    it("accepts a reboot request the switch drops without answering", async () => {
+      stubDownloads();
+      const sw = makeSwitch({ version: "2.18", afterReboot: "2.19" });
+      const post = sw.client.postRaw.getMockImplementation()!;
+      sw.client.postRaw.mockImplementation(async (path: string, body: string) => {
+        await post(path, body);
+        if (path === "reboot") throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
+        return "";
+      });
+      expect((await flash(sw)).structuredContent).toMatchObject({ action: "upgraded" });
+    });
+
+    it("says the image is uploaded when the switch refuses the reboot", async () => {
+      stubDownloads();
+      const sw = makeSwitch({ version: "2.18" });
+      sw.client.postRaw.mockImplementation(async (path: string) => {
+        if (path === "reboot") throw new HttpError(404, "");
+        return "";
+      });
+      await expect(flash(sw)).rejects.toMatchObject({
+        code: "SWOS_REBOOT_REFUSED",
+        message: expect.stringContaining("swos-css318g-2.19.bin"),
+      });
+    });
+
+    it("does not reboot when the upload was never confirmed", async () => {
+      stubDownloads();
+      const sw = makeSwitch({ version: "2.18" });
+      sw.client.postMultipart.mockRejectedValue(
+        Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+      );
+      const result = await flash(sw);
+      expect(result.structuredContent).toMatchObject({ action: "sent_unconfirmed" });
+      expect(sw.posts).toEqual([{ path: "pboot", body: "*" }]);
     });
 
     it("does nothing when the switch already runs the target version", async () => {
@@ -575,7 +688,7 @@ describe("swosMaintenanceTools", () => {
       const fetchMock = stubDownloads();
       mkdirSync(swosDir(), { recursive: true });
       writeFileSync(join(swosDir(), "swos-css318g-2.19.bin"), FIRMWARE);
-      const sw = makeSwitch({ version: "2.18" });
+      const sw = makeSwitch({ version: "2.18", afterReboot: "2.19" });
       const result = await upgradeTool.handler(
         { routerId: "switch-01", file: "swos-css318g-2.19.bin", dryRun: false },
         makeContext(sw),

@@ -10,6 +10,10 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+### Fixed
+- `upgrade_swos_firmware` reboots the switch after the upload, as the web UI does. It used to stop after the upload and report `upgraded` while the switch kept running the old version. It now waits for the switch and reports `upgraded` only when the new version runs, otherwise `sent_unconfirmed` ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
+- `restore_swos_backup` requests the reboot that follows a restore in the web UI; it used to assume that the switch restarts by itself ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
+
 ## [1.21.1] - 2026-12-14
 
 SwOS fixes from testing on CRS312, CRS305, CSS326 and CSS318 switches. Undoing an `apply_swos_config` no longer rewrites endpoints the apply did not touch, and the switch status shows SFP temperatures and all four fans correctly ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
