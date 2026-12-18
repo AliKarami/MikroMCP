@@ -298,8 +298,8 @@ tool aimed at a switch fails with `PLATFORM_MISMATCH`, and vice versa.
 | Export the whole config as a YAML document | `get_swos_config` | `sys.b`, `link.b`, `fwd.b`, `lacp.b`, `vlan.b`, `snmp.b` | read |
 | Apply a config document (VLAN table, ports, SNMP, system) | `apply_swos_config` | `vlan.b`, `fwd.b`, `link.b`, `lacp.b`, `snmp.b`, `sys.b` | destructive |
 | Save the switch's backup.swb (writes a file on the server) | `save_swos_backup` | `backup.swb` | write |
-| Restore a backup.swb (switch reboots) | `restore_swos_backup` | `backup.swb` | destructive |
-| Upgrade firmware to the latest stable (switch reboots) | `upgrade_swos_firmware` | `pboot`, `upgrade` | destructive |
+| Restore a backup.swb (switch reboots) | `restore_swos_backup` | `backup.swb`, `reboot` | destructive |
+| Upgrade firmware to the latest stable (switch reboots) | `upgrade_swos_firmware` | `pboot`, `upgrade`, `reboot` | destructive |
 | Change the admin password (new one from a server secret) | `set_swos_password` | `!pwd.b` | destructive |
 
 `write_swos_blob` defaults to `dryRun: true`, snapshots the pre-write blob, and
