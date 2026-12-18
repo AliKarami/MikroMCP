@@ -483,6 +483,9 @@ Contributed by [@f0086](https://github.com/f0086).
 
 - **Scoped rollback.** Undoing an `apply_swos_config` restores only the endpoints it wrote, not all six ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
 - **Status.** Correct SFP temperatures on full SwOS and all four fans; management changes can be previewed without `includeManagement`.
+### v1.21.2 — SwOS firmware upgrades take effect
+
+- **Reboot after upgrade.** `upgrade_swos_firmware` reboots the switch after the upload, waits for it and reports `upgraded` only when the new version runs; `restore_swos_backup` also requests the reboot ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
 
 ## Guiding principles
 

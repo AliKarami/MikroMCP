@@ -257,6 +257,7 @@ Clients that show the model only a tool's text (Claude Desktop, Claude Code) now
 `credentials.source: command` reads a device password from a command instead of `.env`, so it can stay in the Windows DPAPI or SecretManagement store, the macOS Keychain, libsecret or a password manager. `mikromcp device add` offers it, and a password rotated in the store is picked up after the next authentication failure ([#192](https://github.com/AliKarami/MikroMCP/issues/192)).
 
 **v1.21.1** fixes SwOS issues found on CRS312, CRS305, CSS326 and CSS318 switches: undoing an `apply_swos_config` restores only the endpoints it wrote, and `get_swos_status` shows SFP temperatures and all four fans correctly ([#195](https://github.com/AliKarami/MikroMCP/issues/195)).
+**v1.21.2** makes SwOS firmware upgrades take effect: `upgrade_swos_firmware` reboots the switch after the upload and reports `upgraded` only when the new version runs, and `restore_swos_backup` requests the reboot after a restore ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
 
 ## Guiding principles
 
