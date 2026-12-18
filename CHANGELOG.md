@@ -10,6 +10,10 @@ Each release section covers changes **since the previous release only**.
 
 ## [Unreleased]
 
+## [1.21.2] - 2026-12-18
+
+SwOS firmware upgrades take effect: `upgrade_swos_firmware` reboots the switch after the upload and confirms the new version ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
+
 ### Fixed
 - `upgrade_swos_firmware` reboots the switch after the upload, as the web UI does. It used to stop after the upload and report `upgraded` while the switch kept running the old version. It now waits for the switch and reports `upgraded` only when the new version runs, otherwise `sent_unconfirmed` ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
 - `restore_swos_backup` requests the reboot that follows a restore in the web UI; it used to assume that the switch restarts by itself ([#200](https://github.com/AliKarami/MikroMCP/issues/200)).
